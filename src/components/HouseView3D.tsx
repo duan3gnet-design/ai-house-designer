@@ -55,6 +55,28 @@ export default function HouseView3D({ plan }: { plan: FloorPlan }) {
     const canvas = canvasRef.current;
     if (!canvas) return;
 
+    // Hàm xử lý chặn cuộn, định nghĩa đúng kiểu WheelEvent của trình duyệt
+    const handleWheel = (event: WheelEvent) => {
+      event.preventDefault();  // Chặn trình duyệt cuộn trang cha
+      event.stopPropagation(); // Chặn sự kiện nổi bọt lên các div cha của React
+
+      // Viết logic xử lý zoom/scroll canvas của bạn ở đây
+      console.log('Dữ liệu cuộn:', event.deltaY);
+    };
+
+    // Bắt buộc cấu hình { passive: false } để preventDefault có tác dụng
+    canvas.addEventListener('wheel', handleWheel, { passive: false });
+
+    // Hủy lắng nghe sự kiện khi component bị unmount để tránh rò rỉ bộ nhớ
+    return () => {
+      canvas.removeEventListener('wheel', handleWheel);
+    };
+  }, []);
+  
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
     const engine = new Engine(canvas, true, { preserveDrawingBuffer: true, stencil: true });
     const scene = new Scene(engine);
     scene.clearColor = new Color4(0.75, 0.86, 0.96, 1);
