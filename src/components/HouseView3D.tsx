@@ -35,6 +35,8 @@ const WALL_THICKNESS = 0.15;
 const WALL_HEIGHT = 3.0;
 const SLAB_THICKNESS = 0.2;
 const FLOOR_STEP = WALL_HEIGHT + SLAB_THICKNESS;
+// Khoảng hở nhỏ để tránh 2 mặt phẳng trùng khít gây z-fighting (nhấp nháy khi xoay camera)
+const SEAM_GAP = 0.004;
 
 type FloorFilter = 'all' | number;
 
@@ -51,28 +53,6 @@ export default function HouseView3D({ plan }: { plan: FloorPlan }) {
   const [showRoof, setShowRoof] = useState(true);
   const [wallOpacity, setWallOpacity] = useState(0.2);
 
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-
-    // Hàm xử lý chặn cuộn, định nghĩa đúng kiểu WheelEvent của trình duyệt
-    const handleWheel = (event: WheelEvent) => {
-      event.preventDefault();  // Chặn trình duyệt cuộn trang cha
-      event.stopPropagation(); // Chặn sự kiện nổi bọt lên các div cha của React
-
-      // Viết logic xử lý zoom/scroll canvas của bạn ở đây
-      console.log('Dữ liệu cuộn:', event.deltaY);
-    };
-
-    // Bắt buộc cấu hình { passive: false } để preventDefault có tác dụng
-    canvas.addEventListener('wheel', handleWheel, { passive: false });
-
-    // Hủy lắng nghe sự kiện khi component bị unmount để tránh rò rỉ bộ nhớ
-    return () => {
-      canvas.removeEventListener('wheel', handleWheel);
-    };
-  }, []);
-  
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -103,11 +83,15 @@ export default function HouseView3D({ plan }: { plan: FloorPlan }) {
       new Vector3(centerX, totalHeight / 2, centerZ),
       scene,
     );
-    camera.attachControl(canvas, true);
+    // QUAN TRỌNG: không truyền canvas làm tham số đầu (API Babylon 7 không dùng tham số này nữa),
+    // nếu không "true" sẽ bị hiểu nhầm thành noPreventDefault=true, gây xung đột sự kiện cuộn/kéo.
+    camera.attachControl(true, true);
     camera.lowerRadiusLimit = 3;
     camera.upperRadiusLimit = Math.max(plan.landWidth, plan.landLength, totalHeight) * 4;
     camera.wheelDeltaPercentage = 0.01;
+    camera.pinchDeltaPercentage = 0.01;
     camera.panningSensibility = 300;
+    camera.inertia = 0.75;
     cameraRef.current = camera;
 
     // --- Ánh sáng ---
@@ -119,7 +103,11 @@ export default function HouseView3D({ plan }: { plan: FloorPlan }) {
     dir.intensity = 0.55;
 
     const shadowGen = new ShadowGenerator(1024, dir);
-    shadowGen.usePoissonSampling = true;
+    // Bias/normalBias giúp giảm "shadow acne" (bóng nhấp nháy li ti khi camera di chuyển)
+    shadowGen.bias = 0.005;
+    shadowGen.normalBias = 0.02;
+    shadowGen.useBlurExponentialShadowMap = true;
+    shadowGen.blurKernel = 16;
 
     // --- Vật liệu dùng chung ---
     const materialCache = new Map<string, StandardMaterial>();
@@ -133,13 +121,13 @@ export default function HouseView3D({ plan }: { plan: FloorPlan }) {
       return mat;
     }
 
-    // --- Sân/nền đất ---
+    // --- Sân/nền đất (hạ thấp thêm để không trùng cao độ với đáy sàn) ---
     const ground = MeshBuilder.CreateGround('ground', {
       width: plan.landWidth + 8,
       height: plan.landLength + 8,
     }, scene);
     ground.material = getMaterial('#8fbf6f', 'groundMat');
-    ground.position.set(centerX, -0.02, centerZ);
+    ground.position.set(centerX, -0.05, centerZ);
     ground.receiveShadows = true;
 
     // --- Sàn từng phòng (chỉ các tầng đang hiển thị) ---
@@ -164,20 +152,25 @@ export default function HouseView3D({ plan }: { plan: FloorPlan }) {
     const wallMat = getMaterial('#f7f5ef', 'wallMat');
     wallMat.alpha = wallOpacity;
     wallMat.backFaceCulling = false;
+    wallMat.separateCullingPass = true; // vẽ mặt sau rồi mặt trước riêng, giảm artefact khi trong suốt
 
     geometry.wallSegments
       .filter((seg) => visibleFloors.includes(seg.floor))
       .forEach((seg) => {
         const dx = seg.x2 - seg.x1;
         const dy = seg.y2 - seg.y1;
-        const length = Math.sqrt(dx * dx + dy * dy);
-        if (length < 0.05) return;
+        const rawLength = Math.sqrt(dx * dx + dy * dy);
+        if (rawLength < 0.05) return;
 
-        const y = floorY(seg.floor) + SLAB_THICKNESS;
+        // Cắt bớt mỗi đầu tường 1 khoảng = nửa độ dày tường, để 2 tường vuông góc ở góc phòng
+        // không còn chồng thể tích lên nhau (nguyên nhân chính gây z-fighting/rung khi xoay camera)
+        const trimmedLength = Math.max(0.05, rawLength - WALL_THICKNESS);
+
+        const y = floorY(seg.floor) + SLAB_THICKNESS + SEAM_GAP;
         const angle = Math.atan2(dy, dx);
 
         const wall = MeshBuilder.CreateBox(`wall-${seg.id}`, {
-          width: length,
+          width: trimmedLength,
           depth: WALL_THICKNESS,
           height: WALL_HEIGHT,
         }, scene);
@@ -197,7 +190,7 @@ export default function HouseView3D({ plan }: { plan: FloorPlan }) {
         depth: plan.landLength + 0.6,
         height: 0.25,
       }, scene);
-      roof.position.set(centerX, roofY + 0.125, centerZ);
+      roof.position.set(centerX, roofY + 0.125 + SEAM_GAP, centerZ);
       roof.material = getMaterial('#8a4a3a', 'roofMat');
       shadowGen.addShadowCaster(roof);
     }
@@ -209,8 +202,13 @@ export default function HouseView3D({ plan }: { plan: FloorPlan }) {
     const resizeObserver = new ResizeObserver(() => engine.resize());
     resizeObserver.observe(canvas);
 
+    // Chặn trang cha cuộn khi người dùng zoom bằng lăn chuột trên khung 3D
+    const stopWheelBubbling = (event: WheelEvent) => event.preventDefault();
+    canvas.addEventListener('wheel', stopWheelBubbling, { passive: false });
+
     return () => {
       window.removeEventListener('resize', handleResize);
+      canvas.removeEventListener('wheel', stopWheelBubbling);
       resizeObserver.disconnect();
       scene.dispose();
       engine.dispose();
