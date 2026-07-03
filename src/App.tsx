@@ -3,8 +3,11 @@ import { useDesignStore } from './store/useDesignStore';
 import Sidebar from './components/Sidebar';
 import DesignForm from './components/DesignForm';
 import FloorPlanCanvas from './components/FloorPlanCanvas';
+import HouseView3D from './components/HouseView3D';
 import RoomList from './components/RoomList';
 import SettingsModal from './components/SettingsModal';
+
+type ViewMode = '2d' | '3d';
 
 export default function App() {
   const loadSettings = useDesignStore((s) => s.loadSettings);
@@ -14,6 +17,7 @@ export default function App() {
   const hasApiKey = useDesignStore((s) => s.hasApiKey);
   const [showSettings, setShowSettings] = useState(false);
   const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const [viewMode, setViewMode] = useState<ViewMode>('2d');
 
   useEffect(() => {
     loadSettings().then(() => setSettingsLoaded(true));
@@ -40,7 +44,32 @@ export default function App() {
 
           {currentPlan ? (
             <div className="result-panel">
-              <FloorPlanCanvas plan={currentPlan} />
+              <div className="viewer-card">
+                <div className="view-tabs">
+                  <button
+                    type="button"
+                    className={viewMode === '2d' ? 'active' : ''}
+                    onClick={() => setViewMode('2d')}
+                  >
+                    Mặt bằng 2D
+                  </button>
+                  <button
+                    type="button"
+                    className={viewMode === '3d' ? 'active' : ''}
+                    onClick={() => setViewMode('3d')}
+                  >
+                    Phối cảnh 3D
+                  </button>
+                </div>
+
+                {viewMode === '2d' ? (
+                  <FloorPlanCanvas plan={currentPlan} />
+                ) : (
+                  // key theo id để Babylon dựng lại scene sạch khi đổi sang thiết kế khác
+                  <HouseView3D key={currentPlan.id} plan={currentPlan} />
+                )}
+              </div>
+
               <RoomList plan={currentPlan} />
             </div>
           ) : (

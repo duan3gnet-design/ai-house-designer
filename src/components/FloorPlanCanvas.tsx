@@ -52,7 +52,7 @@ export default function FloorPlanCanvas({ plan }: { plan: FloorPlan }) {
   const usedTypes = useMemo(() => Array.from(new Set(plan.rooms.map((r) => r.type))), [plan.rooms]);
 
   return (
-    <div className="floorplan-canvas">
+    <>
       {floors.length > 1 && (
         <div className="floor-tabs">
           {floors.map((f) => (
@@ -89,7 +89,7 @@ export default function FloorPlanCanvas({ plan }: { plan: FloorPlan }) {
           </span>
         ))}
       </div>
-    </div>
+    </>
   );
 }
 
