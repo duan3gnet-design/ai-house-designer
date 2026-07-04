@@ -1,4 +1,5 @@
 // Các kiểu dữ liệu dùng chung giữa main process (Electron) và renderer (React)
+import type { HouseMaterials } from './materials';
 
 export type RoomType =
   | 'living_room'
@@ -57,6 +58,8 @@ export interface FloorPlan {
   rooms: RoomSpec[];
   designNotes: string;
   rawRequest: FloorPlanRequest;
+  /** Vật liệu, hoạ tiết, màu sơn tường/nền/trần/cửa/cửa sổ áp dụng cho phối cảnh 3D */
+  materials: HouseMaterials;
 }
 
 export interface FloorPlanSummary {
@@ -72,3 +75,5 @@ export interface AppSettings {
   hasApiKey: boolean;
   model: string;
 }
+
+export type { HouseMaterials } from './materials';

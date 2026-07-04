@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { FloorPlan, FloorPlanRequest, FloorPlanSummary } from '../shared/types';
+import type { FloorPlan, FloorPlanRequest, FloorPlanSummary, HouseMaterials } from '../shared/types';
 
 interface DesignState {
   currentPlan: FloorPlan | null;
@@ -14,6 +14,7 @@ interface DesignState {
   generate: (request: FloorPlanRequest) => Promise<void>;
   selectDesign: (id: string) => Promise<void>;
   removeDesign: (id: string) => Promise<void>;
+  updateMaterials: (partial: Partial<HouseMaterials>) => Promise<void>;
   clearError: () => void;
 }
 
@@ -59,6 +60,14 @@ export const useDesignStore = create<DesignState>((set, get) => ({
     await window.api.deleteDesign(id);
     await get().loadHistory();
     if (get().currentPlan?.id === id) set({ currentPlan: null });
+  },
+
+  updateMaterials: async (partial) => {
+    const current = get().currentPlan;
+    if (!current) return;
+    const updated: FloorPlan = { ...current, materials: { ...current.materials, ...partial } };
+    set({ currentPlan: updated });
+    await window.api.saveDesign(updated);
   },
 
   clearError: () => set({ error: null }),

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { buildSystemPrompt, buildUserPrompt } from '../src/shared/promptBuilder';
 import { layoutFloorsWithStairColumn } from '../src/shared/layoutEngine';
+import { DEFAULT_MATERIALS } from '../src/shared/materials';
 import type { FloorPlan, FloorPlanRequest, RoomSpec, RoomType } from '../src/shared/types';
 
 const GROQ_ENDPOINT = 'https://api.groq.com/openai/v1/chat/completions';
@@ -111,6 +112,7 @@ function normalizeFloorPlan(raw: any, request: FloorPlanRequest): FloorPlan {
     rooms,
     designNotes: typeof raw?.designNotes === 'string' ? raw.designNotes : '',
     rawRequest: request,
+    materials: { ...DEFAULT_MATERIALS },
   };
 }
 

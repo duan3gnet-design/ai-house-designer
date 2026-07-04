@@ -13,7 +13,7 @@ import {
   Color4,
   Vector3,
 } from '@babylonjs/core';
-import type { FloorPlan, RoomType } from '../shared/types';
+import type { FloorPlan } from '../shared/types';
 import {
   buildHouseGeometry,
   WALL_THICKNESS,
@@ -22,27 +22,20 @@ import {
   FLOOR_STEP,
   type WallSegment3D,
 } from '../shared/houseGeometry';
-
-const ROOM_COLORS_3D: Record<string, string> = {
-  living_room: '#f5d98a',
-  kitchen: '#f0a3a3',
-  bedroom: '#8fb8f0',
-  bathroom: '#93dbe6',
-  dining_room: '#f2b57a',
-  garage: '#c7cad1',
-  balcony: '#a9e0b8',
-  stairs: '#cbaee6',
-  hallway: '#dcdfe4',
-  yard: '#7fcf8f',
-  worship_room: '#e69a9a',
-  storage: '#e6d97a',
-  other: '#e5e7eb',
-};
+import {
+  createWallMaterial,
+  createFloorMaterial,
+  createCeilingMaterial,
+  createDoorMaterial,
+  createFrameMaterial,
+  createGlassMaterial,
+} from '../babylon/materialFactory';
 
 // Khoảng hở nhỏ để tránh 2 mặt phẳng trùng khít gây z-fighting (nhấp nháy khi xoay camera)
 const SEAM_GAP = 0.004;
 // Cắt bớt nửa độ dày tường ở mỗi đầu để 2 tường vuông góc không chồng thể tích lên nhau ở góc phòng
 const WALL_TRIM = WALL_THICKNESS / 2;
+const CEILING_THICKNESS = 0.08;
 
 type FloorFilter = 'all' | number;
 
@@ -57,6 +50,7 @@ export default function HouseView3D({ plan }: { plan: FloorPlan }) {
 
   const [floorFilter, setFloorFilter] = useState<FloorFilter>('all');
   const [showRoof, setShowRoof] = useState(true);
+  const [showCeiling, setShowCeiling] = useState(false);
   const [wallOpacity, setWallOpacity] = useState(0.2);
 
   useEffect(() => {
@@ -110,40 +104,40 @@ export default function HouseView3D({ plan }: { plan: FloorPlan }) {
     shadowGen.useBlurExponentialShadowMap = true;
     shadowGen.blurKernel = 16;
 
-    // --- Vật liệu dùng chung ---
-    const materialCache = new Map<string, StandardMaterial>();
-    function getMaterial(hex: string, key: string): StandardMaterial {
-      const cached = materialCache.get(key);
-      if (cached) return cached;
-      const mat = new StandardMaterial(key, scene);
-      mat.diffuseColor = Color3.FromHexString(hex);
-      mat.specularColor = new Color3(0.05, 0.05, 0.05);
-      materialCache.set(key, mat);
-      return mat;
-    }
-
-    const wallMat = getMaterial('#f7f5ef', 'wallMat');
+    // --- Vật liệu theo lựa chọn của người dùng (plan.materials) ---
+    const wallMat = createWallMaterial(scene, plan.materials);
     wallMat.alpha = wallOpacity;
     wallMat.backFaceCulling = false;
     wallMat.separateCullingPass = true;
 
-    const glassMat = getMaterial('#bfe3f5', 'glassMat');
-    glassMat.alpha = 0.4;
-    glassMat.backFaceCulling = false;
+    const floorMat = createFloorMaterial(scene, plan.materials);
+    const ceilingMat = createCeilingMaterial(scene, plan.materials);
+    const doorMat = createDoorMaterial(scene, plan.materials);
+    const frameMat = createFrameMaterial(scene, plan.materials);
+    const glassMat = createGlassMaterial(scene, plan.materials);
 
-    const doorPanelMat = getMaterial('#8a5a3a', 'doorPanelMat');
-    const garageDoorMat = getMaterial('#9aa0a8', 'garageDoorMat');
+    const groundMat = new StandardMaterial('groundMat', scene);
+    groundMat.diffuseColor = Color3.FromHexString('#8fbf6f');
+    groundMat.specularColor = new Color3(0, 0, 0);
+
+    const garageDoorMat = new StandardMaterial('garageDoorMat', scene);
+    garageDoorMat.diffuseColor = Color3.FromHexString('#9aa0a8');
+    garageDoorMat.specularColor = new Color3(0.3, 0.3, 0.3);
+
+    const roofMat = new StandardMaterial('roofMat', scene);
+    roofMat.diffuseColor = Color3.FromHexString('#8a4a3a');
+    roofMat.specularColor = new Color3(0, 0, 0);
 
     // --- Sân/nền đất ---
     const ground = MeshBuilder.CreateGround('ground', {
       width: plan.landWidth + 8,
       height: plan.landLength + 8,
     }, scene);
-    ground.material = getMaterial('#8fbf6f', 'groundMat');
+    ground.material = groundMat;
     ground.position.set(centerX, -0.05, centerZ);
     ground.receiveShadows = true;
 
-    // --- Sàn từng phòng (chỉ các tầng đang hiển thị) ---
+    // --- Sàn từng phòng (chỉ các tầng đang hiển thị), dùng chung 1 vật liệu nền theo lựa chọn ---
     geometry.roomSlabs
       .filter((slab) => visibleFloors.includes(slab.floor))
       .forEach((slab) => {
@@ -154,18 +148,30 @@ export default function HouseView3D({ plan }: { plan: FloorPlan }) {
           height: SLAB_THICKNESS,
         }, scene);
         box.position.set(slab.x + slab.width / 2, y + SLAB_THICKNESS / 2, slab.y + slab.height / 2);
-        box.material = getMaterial(
-          ROOM_COLORS_3D[slab.type as RoomType] ?? ROOM_COLORS_3D.other,
-          `slabmat-${slab.type}`,
-        );
+        box.material = floorMat;
         box.receiveShadows = true;
       });
+
+    // --- Trần nhà (tuỳ chọn hiện, mặc định tắt để vẫn xem được kiến trúc bên trong) ---
+    if (showCeiling) {
+      visibleFloors.forEach((floor) => {
+        const y = floorY(floor) + FLOOR_STEP - CEILING_THICKNESS;
+        const ceiling = MeshBuilder.CreateBox(`ceiling-${floor}`, {
+          width: plan.landWidth,
+          depth: plan.landLength,
+          height: CEILING_THICKNESS,
+        }, scene);
+        ceiling.position.set(centerX, y + CEILING_THICKNESS / 2, centerZ);
+        ceiling.material = ceilingMat;
+        ceiling.receiveShadows = true;
+      });
+    }
 
     // --- Tường, có khoét lỗ cửa ra vào / cửa sổ nếu có ---
     geometry.wallSegments
       .filter((seg) => visibleFloors.includes(seg.floor))
       .forEach((seg) => buildWallSegment(scene, seg, floorY(seg.floor), {
-        wallMat, glassMat, doorPanelMat, garageDoorMat, shadowGen, castShadow: wallOpacity >= 0.95,
+        wallMat, glassMat, doorMat, frameMat, garageDoorMat, shadowGen, castShadow: wallOpacity >= 0.95,
       }));
 
     // --- Mái nhà ---
@@ -178,7 +184,7 @@ export default function HouseView3D({ plan }: { plan: FloorPlan }) {
         height: 0.25,
       }, scene);
       roof.position.set(centerX, roofY + 0.125 + SEAM_GAP, centerZ);
-      roof.material = getMaterial('#8a4a3a', 'roofMat');
+      roof.material = roofMat;
       shadowGen.addShadowCaster(roof);
     }
 
@@ -200,7 +206,7 @@ export default function HouseView3D({ plan }: { plan: FloorPlan }) {
       engine.dispose();
       cameraRef.current = null;
     };
-  }, [plan, allFloors, floorFilter, showRoof, wallOpacity]);
+  }, [plan, allFloors, floorFilter, showRoof, showCeiling, wallOpacity]);
 
   function lookFromTop() {
     const cam = cameraRef.current;
@@ -238,6 +244,11 @@ export default function HouseView3D({ plan }: { plan: FloorPlan }) {
           Hiện mái
         </label>
 
+        <label className="view3d-control view3d-checkbox">
+          <input type="checkbox" checked={showCeiling} onChange={(e) => setShowCeiling(e.target.checked)} />
+          Hiện trần
+        </label>
+
         <label className="view3d-control">
           <span>Độ trong suốt tường</span>
           <input
@@ -260,7 +271,8 @@ export default function HouseView3D({ plan }: { plan: FloorPlan }) {
 interface WallMaterials {
   wallMat: StandardMaterial;
   glassMat: StandardMaterial;
-  doorPanelMat: StandardMaterial;
+  doorMat: StandardMaterial;
+  frameMat: StandardMaterial;
   garageDoorMat: StandardMaterial;
   shadowGen: ShadowGenerator;
   castShadow: boolean;
@@ -268,8 +280,8 @@ interface WallMaterials {
 
 /**
  * Dựng 1 đoạn tường trong Babylon. Nếu đoạn tường có "opening" (cửa ra vào/cửa sổ), tường sẽ được
- * chia thành: đoạn trái, đoạn phải, phần bệ dưới (nếu là cửa sổ), phần lanh tô phía trên lỗ mở —
- * thay vì 1 khối đặc — cộng thêm 1 tấm kính/cửa để thể hiện trực quan vị trí cửa.
+ * chia thành: đoạn trái, đoạn phải, phần bệ dưới + lanh tô trên (dùng vật liệu khung cửa) —
+ * thay vì 1 khối đặc — cộng thêm 1 tấm kính/cánh cửa để thể hiện trực quan vị trí cửa.
  */
 function buildWallSegment(
   scene: Scene,
@@ -319,13 +331,14 @@ function buildWallSegment(
 
   const openStart = clamp(opening.offset, usableStart, usableEnd);
   const openEnd = clamp(opening.offset + opening.width, usableStart, usableEnd);
+  const trimMat = opening.type === 'garage_door' ? mats.wallMat : mats.frameMat;
 
   const leftWall = boxAlong(usableStart, openStart, 0, WALL_HEIGHT, `wall-${seg.id}-left`, mats.wallMat);
   const rightWall = boxAlong(openEnd, usableEnd, 0, WALL_HEIGHT, `wall-${seg.id}-right`, mats.wallMat);
-  const lintel = boxAlong(openStart, openEnd, opening.topHeight, WALL_HEIGHT, `wall-${seg.id}-lintel`, mats.wallMat);
+  const lintel = boxAlong(openStart, openEnd, opening.topHeight, WALL_HEIGHT, `wall-${seg.id}-lintel`, trimMat);
   let sill: Mesh | null = null;
   if (opening.sillHeight > 0) {
-    sill = boxAlong(openStart, openEnd, 0, opening.sillHeight, `wall-${seg.id}-sill`, mats.wallMat);
+    sill = boxAlong(openStart, openEnd, 0, opening.sillHeight, `wall-${seg.id}-sill`, trimMat);
   }
 
   if (mats.castShadow) {
@@ -337,7 +350,7 @@ function buildWallSegment(
   if (opening.type === 'window') {
     boxAlong(openStart, openEnd, opening.sillHeight, opening.topHeight, `glass-${seg.id}`, mats.glassMat, WALL_THICKNESS * 0.25);
   } else {
-    const panelMat = opening.type === 'garage_door' ? mats.garageDoorMat : mats.doorPanelMat;
+    const panelMat = opening.type === 'garage_door' ? mats.garageDoorMat : mats.doorMat;
     boxAlong(openStart, openEnd, 0, opening.topHeight, `door-${seg.id}`, panelMat, WALL_THICKNESS * 0.3);
   }
 }

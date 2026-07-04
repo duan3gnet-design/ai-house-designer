@@ -4,6 +4,7 @@ import Sidebar from './components/Sidebar';
 import DesignForm from './components/DesignForm';
 import FloorPlanCanvas from './components/FloorPlanCanvas';
 import HouseView3D from './components/HouseView3D';
+import MaterialsPanel from './components/MaterialsPanel';
 import RoomList from './components/RoomList';
 import SettingsModal from './components/SettingsModal';
 
@@ -17,7 +18,7 @@ export default function App() {
   const hasApiKey = useDesignStore((s) => s.hasApiKey);
   const [showSettings, setShowSettings] = useState(false);
   const [settingsLoaded, setSettingsLoaded] = useState(false);
-  const [viewMode, setViewMode] = useState<ViewMode>('2d');
+  const [viewMode, setViewMode] = useState<ViewMode>('3d');
 
   useEffect(() => {
     loadSettings().then(() => setSettingsLoaded(true));
@@ -48,25 +49,28 @@ export default function App() {
                 <div className="view-tabs">
                   <button
                     type="button"
-                    className={viewMode === '2d' ? 'active' : ''}
-                    onClick={() => setViewMode('2d')}
-                  >
-                    Mặt bằng 2D
-                  </button>
-                  <button
-                    type="button"
                     className={viewMode === '3d' ? 'active' : ''}
                     onClick={() => setViewMode('3d')}
                   >
                     Phối cảnh 3D
+                  </button>
+                  <button
+                    type="button"
+                    className={viewMode === '2d' ? 'active' : ''}
+                    onClick={() => setViewMode('2d')}
+                  >
+                    Mặt bằng 2D
                   </button>
                 </div>
 
                 {viewMode === '2d' ? (
                   <FloorPlanCanvas plan={currentPlan} />
                 ) : (
-                  // key theo id để Babylon dựng lại scene sạch khi đổi sang thiết kế khác
-                  <HouseView3D key={currentPlan.id} plan={currentPlan} />
+                  <>
+                    <MaterialsPanel />
+                    {/* key theo id để Babylon dựng lại scene sạch khi đổi sang thiết kế khác */}
+                    <HouseView3D key={currentPlan.id} plan={currentPlan} />
+                  </>
                 )}
               </div>
 
