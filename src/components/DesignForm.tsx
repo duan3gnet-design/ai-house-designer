@@ -64,7 +64,7 @@ export default function DesignForm() {
         <label>
           Số phòng ngủ
           <input
-            type="number" min={1} max={10} value={form.bedrooms}
+            type="number" min={1} max={40} value={form.bedrooms}
             onChange={(e) => update('bedrooms', Number(e.target.value))} required
           />
         </label>

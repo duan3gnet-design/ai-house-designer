@@ -7,13 +7,21 @@ import {
   DirectionalLight,
   ShadowGenerator,
   MeshBuilder,
+  Mesh,
   StandardMaterial,
   Color3,
   Color4,
   Vector3,
 } from '@babylonjs/core';
 import type { FloorPlan, RoomType } from '../shared/types';
-import { buildHouseGeometry } from '../shared/houseGeometry';
+import {
+  buildHouseGeometry,
+  WALL_THICKNESS,
+  WALL_HEIGHT,
+  SLAB_THICKNESS,
+  FLOOR_STEP,
+  type WallSegment3D,
+} from '../shared/houseGeometry';
 
 const ROOM_COLORS_3D: Record<string, string> = {
   living_room: '#f5d98a',
@@ -31,12 +39,10 @@ const ROOM_COLORS_3D: Record<string, string> = {
   other: '#e5e7eb',
 };
 
-const WALL_THICKNESS = 0.15;
-const WALL_HEIGHT = 3.0;
-const SLAB_THICKNESS = 0.2;
-const FLOOR_STEP = WALL_HEIGHT + SLAB_THICKNESS;
 // Khoảng hở nhỏ để tránh 2 mặt phẳng trùng khít gây z-fighting (nhấp nháy khi xoay camera)
 const SEAM_GAP = 0.004;
+// Cắt bớt nửa độ dày tường ở mỗi đầu để 2 tường vuông góc không chồng thể tích lên nhau ở góc phòng
+const WALL_TRIM = WALL_THICKNESS / 2;
 
 type FloorFilter = 'all' | number;
 
@@ -66,9 +72,7 @@ export default function HouseView3D({ plan }: { plan: FloorPlan }) {
     const visibleFloors = floorFilter === 'all' ? allFloors : [floorFilter];
     const isolating = floorFilter !== 'all';
 
-    // Khi xem riêng 1 tầng, đưa tầng đó về ngang mặt đất (y=0) cho dễ quan sát
     const floorY = (floor: number) => (isolating ? 0 : (floor - 1) * FLOOR_STEP);
-
     const numVisibleLevels = isolating ? 1 : allFloors.length;
     const totalHeight = numVisibleLevels * FLOOR_STEP;
     const centerX = plan.landWidth / 2;
@@ -83,8 +87,6 @@ export default function HouseView3D({ plan }: { plan: FloorPlan }) {
       new Vector3(centerX, totalHeight / 2, centerZ),
       scene,
     );
-    // QUAN TRỌNG: không truyền canvas làm tham số đầu (API Babylon 7 không dùng tham số này nữa),
-    // nếu không "true" sẽ bị hiểu nhầm thành noPreventDefault=true, gây xung đột sự kiện cuộn/kéo.
     camera.attachControl(true, true);
     camera.lowerRadiusLimit = 3;
     camera.upperRadiusLimit = Math.max(plan.landWidth, plan.landLength, totalHeight) * 4;
@@ -103,7 +105,6 @@ export default function HouseView3D({ plan }: { plan: FloorPlan }) {
     dir.intensity = 0.55;
 
     const shadowGen = new ShadowGenerator(1024, dir);
-    // Bias/normalBias giúp giảm "shadow acne" (bóng nhấp nháy li ti khi camera di chuyển)
     shadowGen.bias = 0.005;
     shadowGen.normalBias = 0.02;
     shadowGen.useBlurExponentialShadowMap = true;
@@ -121,7 +122,19 @@ export default function HouseView3D({ plan }: { plan: FloorPlan }) {
       return mat;
     }
 
-    // --- Sân/nền đất (hạ thấp thêm để không trùng cao độ với đáy sàn) ---
+    const wallMat = getMaterial('#f7f5ef', 'wallMat');
+    wallMat.alpha = wallOpacity;
+    wallMat.backFaceCulling = false;
+    wallMat.separateCullingPass = true;
+
+    const glassMat = getMaterial('#bfe3f5', 'glassMat');
+    glassMat.alpha = 0.4;
+    glassMat.backFaceCulling = false;
+
+    const doorPanelMat = getMaterial('#8a5a3a', 'doorPanelMat');
+    const garageDoorMat = getMaterial('#9aa0a8', 'garageDoorMat');
+
+    // --- Sân/nền đất ---
     const ground = MeshBuilder.CreateGround('ground', {
       width: plan.landWidth + 8,
       height: plan.landLength + 8,
@@ -148,40 +161,14 @@ export default function HouseView3D({ plan }: { plan: FloorPlan }) {
         box.receiveShadows = true;
       });
 
-    // --- Tường (chỉ các tầng đang hiển thị, có thể trong suốt) ---
-    const wallMat = getMaterial('#f7f5ef', 'wallMat');
-    wallMat.alpha = wallOpacity;
-    wallMat.backFaceCulling = false;
-    wallMat.separateCullingPass = true; // vẽ mặt sau rồi mặt trước riêng, giảm artefact khi trong suốt
-
+    // --- Tường, có khoét lỗ cửa ra vào / cửa sổ nếu có ---
     geometry.wallSegments
       .filter((seg) => visibleFloors.includes(seg.floor))
-      .forEach((seg) => {
-        const dx = seg.x2 - seg.x1;
-        const dy = seg.y2 - seg.y1;
-        const rawLength = Math.sqrt(dx * dx + dy * dy);
-        if (rawLength < 0.05) return;
+      .forEach((seg) => buildWallSegment(scene, seg, floorY(seg.floor), {
+        wallMat, glassMat, doorPanelMat, garageDoorMat, shadowGen, castShadow: wallOpacity >= 0.95,
+      }));
 
-        // Cắt bớt mỗi đầu tường 1 khoảng = nửa độ dày tường, để 2 tường vuông góc ở góc phòng
-        // không còn chồng thể tích lên nhau (nguyên nhân chính gây z-fighting/rung khi xoay camera)
-        const trimmedLength = Math.max(0.05, rawLength - WALL_THICKNESS);
-
-        const y = floorY(seg.floor) + SLAB_THICKNESS + SEAM_GAP;
-        const angle = Math.atan2(dy, dx);
-
-        const wall = MeshBuilder.CreateBox(`wall-${seg.id}`, {
-          width: trimmedLength,
-          depth: WALL_THICKNESS,
-          height: WALL_HEIGHT,
-        }, scene);
-        wall.position.set((seg.x1 + seg.x2) / 2, y + WALL_HEIGHT / 2, (seg.y1 + seg.y2) / 2);
-        wall.rotation.y = -angle;
-        wall.material = wallMat;
-        wall.receiveShadows = true;
-        if (wallOpacity >= 0.95) shadowGen.addShadowCaster(wall);
-      });
-
-    // --- Mái nhà: chỉ hiện khi xem "tất cả các tầng" hoặc đang xem đúng tầng trên cùng ---
+    // --- Mái nhà ---
     const shouldShowRoof = showRoof && (floorFilter === 'all' || floorFilter === topFloor);
     if (shouldShowRoof) {
       const roofY = floorY(topFloor) + FLOOR_STEP;
@@ -202,7 +189,6 @@ export default function HouseView3D({ plan }: { plan: FloorPlan }) {
     const resizeObserver = new ResizeObserver(() => engine.resize());
     resizeObserver.observe(canvas);
 
-    // Chặn trang cha cuộn khi người dùng zoom bằng lăn chuột trên khung 3D
     const stopWheelBubbling = (event: WheelEvent) => event.preventDefault();
     canvas.addEventListener('wheel', stopWheelBubbling, { passive: false });
 
@@ -269,4 +255,93 @@ export default function HouseView3D({ plan }: { plan: FloorPlan }) {
       <canvas ref={canvasRef} className="house-3d-canvas" />
     </div>
   );
+}
+
+interface WallMaterials {
+  wallMat: StandardMaterial;
+  glassMat: StandardMaterial;
+  doorPanelMat: StandardMaterial;
+  garageDoorMat: StandardMaterial;
+  shadowGen: ShadowGenerator;
+  castShadow: boolean;
+}
+
+/**
+ * Dựng 1 đoạn tường trong Babylon. Nếu đoạn tường có "opening" (cửa ra vào/cửa sổ), tường sẽ được
+ * chia thành: đoạn trái, đoạn phải, phần bệ dưới (nếu là cửa sổ), phần lanh tô phía trên lỗ mở —
+ * thay vì 1 khối đặc — cộng thêm 1 tấm kính/cửa để thể hiện trực quan vị trí cửa.
+ */
+function buildWallSegment(
+  scene: Scene,
+  seg: WallSegment3D,
+  floorBaseY: number,
+  mats: WallMaterials,
+): void {
+  const dx = seg.x2 - seg.x1;
+  const dy = seg.y2 - seg.y1;
+  const rawLength = Math.hypot(dx, dy);
+  if (rawLength < 0.05) return;
+
+  const angle = Math.atan2(dy, dx);
+  const dirX = dx / rawLength;
+  const dirY = dy / rawLength;
+  const baseY = floorBaseY + SLAB_THICKNESS + SEAM_GAP;
+
+  const usableStart = WALL_TRIM;
+  const usableEnd = rawLength - WALL_TRIM;
+  if (usableEnd <= usableStart) return;
+
+  function boxAlong(
+    startAlong: number, endAlong: number, yFrom: number, yTo: number,
+    name: string, material: StandardMaterial, depth = WALL_THICKNESS,
+  ): Mesh | null {
+    const segLen = endAlong - startAlong;
+    const h = yTo - yFrom;
+    if (segLen <= 0.02 || h <= 0.02) return null;
+    const mid = (startAlong + endAlong) / 2;
+    const midX = seg.x1 + dirX * mid;
+    const midZ = seg.y1 + dirY * mid;
+    const box = MeshBuilder.CreateBox(name, { width: segLen, depth, height: h }, scene);
+    box.position.set(midX, baseY + (yFrom + yTo) / 2, midZ);
+    box.rotation.y = -angle;
+    box.material = material;
+    box.receiveShadows = true;
+    return box;
+  }
+
+  const opening = seg.opening;
+
+  if (!opening) {
+    const wall = boxAlong(usableStart, usableEnd, 0, WALL_HEIGHT, `wall-${seg.id}`, mats.wallMat);
+    if (wall && mats.castShadow) mats.shadowGen.addShadowCaster(wall);
+    return;
+  }
+
+  const openStart = clamp(opening.offset, usableStart, usableEnd);
+  const openEnd = clamp(opening.offset + opening.width, usableStart, usableEnd);
+
+  const leftWall = boxAlong(usableStart, openStart, 0, WALL_HEIGHT, `wall-${seg.id}-left`, mats.wallMat);
+  const rightWall = boxAlong(openEnd, usableEnd, 0, WALL_HEIGHT, `wall-${seg.id}-right`, mats.wallMat);
+  const lintel = boxAlong(openStart, openEnd, opening.topHeight, WALL_HEIGHT, `wall-${seg.id}-lintel`, mats.wallMat);
+  let sill: Mesh | null = null;
+  if (opening.sillHeight > 0) {
+    sill = boxAlong(openStart, openEnd, 0, opening.sillHeight, `wall-${seg.id}-sill`, mats.wallMat);
+  }
+
+  if (mats.castShadow) {
+    [leftWall, rightWall, lintel, sill].forEach((m) => {
+      if (m) mats.shadowGen.addShadowCaster(m);
+    });
+  }
+
+  if (opening.type === 'window') {
+    boxAlong(openStart, openEnd, opening.sillHeight, opening.topHeight, `glass-${seg.id}`, mats.glassMat, WALL_THICKNESS * 0.25);
+  } else {
+    const panelMat = opening.type === 'garage_door' ? mats.garageDoorMat : mats.doorPanelMat;
+    boxAlong(openStart, openEnd, 0, opening.topHeight, `door-${seg.id}`, panelMat, WALL_THICKNESS * 0.3);
+  }
+}
+
+function clamp(n: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, n));
 }
