@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef } from 'react';
 import {
   Engine,
   Scene,
@@ -31,15 +31,29 @@ import {
   createGlassMaterial,
 } from '../babylon/materialFactory';
 
-// Khoảng hở nhỏ để tránh 2 mặt phẳng trùng khít gây z-fighting (nhấp nháy khi xoay camera)
 const SEAM_GAP = 0.004;
-// Cắt bớt nửa độ dày tường ở mỗi đầu để 2 tường vuông góc không chồng thể tích lên nhau ở góc phòng
 const WALL_TRIM = WALL_THICKNESS / 2;
 const CEILING_THICKNESS = 0.08;
 
-type FloorFilter = 'all' | number;
+export type FloorFilter = 'all' | number;
 
-export default function HouseView3D({ plan }: { plan: FloorPlan }) {
+export interface HouseView3DHandle {
+  lookFromTop: () => void;
+  lookDefault: () => void;
+}
+
+interface HouseView3DProps {
+  plan: FloorPlan;
+  floorFilter: FloorFilter;
+  showRoof: boolean;
+  showCeiling: boolean;
+  wallOpacity: number;
+}
+
+const HouseView3D = forwardRef<HouseView3DHandle, HouseView3DProps>(function HouseView3D(
+  { plan, floorFilter, showRoof, showCeiling, wallOpacity },
+  ref,
+) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const cameraRef = useRef<ArcRotateCamera | null>(null);
 
@@ -48,10 +62,20 @@ export default function HouseView3D({ plan }: { plan: FloorPlan }) {
     [plan.rooms],
   );
 
-  const [floorFilter, setFloorFilter] = useState<FloorFilter>('all');
-  const [showRoof, setShowRoof] = useState(true);
-  const [showCeiling, setShowCeiling] = useState(false);
-  const [wallOpacity, setWallOpacity] = useState(0.2);
+  useImperativeHandle(ref, () => ({
+    lookFromTop: () => {
+      const cam = cameraRef.current;
+      if (!cam) return;
+      cam.alpha = -Math.PI / 2;
+      cam.beta = 0.18;
+    },
+    lookDefault: () => {
+      const cam = cameraRef.current;
+      if (!cam) return;
+      cam.alpha = -Math.PI / 3.2;
+      cam.beta = Math.PI / 3;
+    },
+  }), []);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -208,65 +232,10 @@ export default function HouseView3D({ plan }: { plan: FloorPlan }) {
     };
   }, [plan, allFloors, floorFilter, showRoof, showCeiling, wallOpacity]);
 
-  function lookFromTop() {
-    const cam = cameraRef.current;
-    if (!cam) return;
-    cam.alpha = -Math.PI / 2;
-    cam.beta = 0.18;
-  }
+  return <canvas ref={canvasRef} className="house-3d-canvas" />;
+});
 
-  function lookDefault() {
-    const cam = cameraRef.current;
-    if (!cam) return;
-    cam.alpha = -Math.PI / 3.2;
-    cam.beta = Math.PI / 3;
-  }
-
-  return (
-    <div className="view3d-wrapper">
-      <div className="view3d-toolbar">
-        <div className="view3d-control">
-          <span>Tầng xem</span>
-          <div className="view3d-floor-buttons">
-            <button type="button" className={floorFilter === 'all' ? 'active' : ''} onClick={() => setFloorFilter('all')}>
-              Tất cả
-            </button>
-            {allFloors.map((f) => (
-              <button key={f} type="button" className={floorFilter === f ? 'active' : ''} onClick={() => setFloorFilter(f)}>
-                Tầng {f}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <label className="view3d-control view3d-checkbox">
-          <input type="checkbox" checked={showRoof} onChange={(e) => setShowRoof(e.target.checked)} />
-          Hiện mái
-        </label>
-
-        <label className="view3d-control view3d-checkbox">
-          <input type="checkbox" checked={showCeiling} onChange={(e) => setShowCeiling(e.target.checked)} />
-          Hiện trần
-        </label>
-
-        <label className="view3d-control">
-          <span>Độ trong suốt tường</span>
-          <input
-            type="range" min={0.15} max={1} step={0.05} value={wallOpacity}
-            onChange={(e) => setWallOpacity(Number(e.target.value))}
-          />
-        </label>
-
-        <div className="view3d-control view3d-camera-buttons">
-          <button type="button" onClick={lookDefault}>Góc phối cảnh</button>
-          <button type="button" onClick={lookFromTop}>Nhìn từ trên xuống</button>
-        </div>
-      </div>
-
-      <canvas ref={canvasRef} className="house-3d-canvas" />
-    </div>
-  );
-}
+export default HouseView3D;
 
 interface WallMaterials {
   wallMat: StandardMaterial;
@@ -278,11 +247,6 @@ interface WallMaterials {
   castShadow: boolean;
 }
 
-/**
- * Dựng 1 đoạn tường trong Babylon. Nếu đoạn tường có "opening" (cửa ra vào/cửa sổ), tường sẽ được
- * chia thành: đoạn trái, đoạn phải, phần bệ dưới + lanh tô trên (dùng vật liệu khung cửa) —
- * thay vì 1 khối đặc — cộng thêm 1 tấm kính/cánh cửa để thể hiện trực quan vị trí cửa.
- */
 function buildWallSegment(
   scene: Scene,
   seg: WallSegment3D,
