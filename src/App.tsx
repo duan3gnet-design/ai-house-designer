@@ -34,6 +34,7 @@ export default function App() {
   const [floorFilter, setFloorFilter] = useState<FloorFilter>('all');
   const [showRoof, setShowRoof] = useState(true);
   const [showCeiling, setShowCeiling] = useState(false);
+  const [showFurniture, setShowFurniture] = useState(true);
   const [wallOpacity, setWallOpacity] = useState(0.2);
   const houseViewRef = useRef<HouseView3DHandle>(null);
 
@@ -112,6 +113,7 @@ export default function App() {
                 floorFilter={floorFilter}
                 showRoof={showRoof}
                 showCeiling={showCeiling}
+                showFurniture={showFurniture}
                 wallOpacity={wallOpacity}
               />
             )
@@ -153,6 +155,8 @@ export default function App() {
                 onShowRoofChange={setShowRoof}
                 showCeiling={showCeiling}
                 onShowCeilingChange={setShowCeiling}
+                showFurniture={showFurniture}
+                onShowFurnitureChange={setShowFurniture}
                 wallOpacity={wallOpacity}
                 onWallOpacityChange={setWallOpacity}
                 onLookDefault={() => houseViewRef.current?.lookDefault()}

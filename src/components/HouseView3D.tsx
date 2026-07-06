@@ -30,6 +30,7 @@ import {
   createFrameMaterial,
   createGlassMaterial,
 } from '../babylon/materialFactory';
+import { buildFurnitureItem, clearFurnitureMaterialCache } from '../babylon/furnitureFactory';
 
 const SEAM_GAP = 0.004;
 const WALL_TRIM = WALL_THICKNESS / 2;
@@ -47,11 +48,12 @@ interface HouseView3DProps {
   floorFilter: FloorFilter;
   showRoof: boolean;
   showCeiling: boolean;
+  showFurniture: boolean;
   wallOpacity: number;
 }
 
 const HouseView3D = forwardRef<HouseView3DHandle, HouseView3DProps>(function HouseView3D(
-  { plan, floorFilter, showRoof, showCeiling, wallOpacity },
+  { plan, floorFilter, showRoof, showCeiling, showFurniture, wallOpacity },
   ref,
 ) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -212,6 +214,23 @@ const HouseView3D = forwardRef<HouseView3DHandle, HouseView3DProps>(function Hou
       shadowGen.addShadowCaster(roof);
     }
 
+    // --- Nội thất (giường, sofa, tivi, bồn tắm, bể cá, cây cảnh, đèn...) ---
+    if (showFurniture) {
+      plan.furniture
+        .filter((item) => visibleFloors.includes(item.floor))
+        .forEach((item) => {
+          // Đèn trần treo sát trần nhà; các món còn lại đặt trên mặt sàn
+          const baseY = item.type === 'ceiling_light'
+            ? floorY(item.floor) + SLAB_THICKNESS + WALL_HEIGHT - 0.08
+            : floorY(item.floor) + SLAB_THICKNESS;
+          const node = buildFurnitureItem(scene, item, baseY);
+          node.getChildMeshes().forEach((mesh) => {
+            mesh.receiveShadows = true;
+            shadowGen.addShadowCaster(mesh);
+          });
+        });
+    }
+
     // --- Render loop & resize ---
     engine.runRenderLoop(() => scene.render());
     const handleResize = () => engine.resize();
@@ -228,9 +247,10 @@ const HouseView3D = forwardRef<HouseView3DHandle, HouseView3DProps>(function Hou
       resizeObserver.disconnect();
       scene.dispose();
       engine.dispose();
+      clearFurnitureMaterialCache();
       cameraRef.current = null;
     };
-  }, [plan, allFloors, floorFilter, showRoof, showCeiling, wallOpacity]);
+  }, [plan, allFloors, floorFilter, showRoof, showCeiling, showFurniture, wallOpacity]);
 
   return <canvas ref={canvasRef} className="house-3d-canvas" />;
 });

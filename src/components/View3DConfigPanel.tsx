@@ -8,6 +8,8 @@ interface View3DConfigPanelProps {
   onShowRoofChange: (v: boolean) => void;
   showCeiling: boolean;
   onShowCeilingChange: (v: boolean) => void;
+  showFurniture: boolean;
+  onShowFurnitureChange: (v: boolean) => void;
   wallOpacity: number;
   onWallOpacityChange: (v: number) => void;
   onLookDefault: () => void;
@@ -22,6 +24,8 @@ export default function View3DConfigPanel({
   onShowRoofChange,
   showCeiling,
   onShowCeilingChange,
+  showFurniture,
+  onShowFurnitureChange,
   wallOpacity,
   onWallOpacityChange,
   onLookDefault,
@@ -51,6 +55,11 @@ export default function View3DConfigPanel({
       <label className="view3d-control view3d-checkbox">
         <input type="checkbox" checked={showCeiling} onChange={(e) => onShowCeilingChange(e.target.checked)} />
         Hiện trần
+      </label>
+
+      <label className="view3d-control view3d-checkbox">
+        <input type="checkbox" checked={showFurniture} onChange={(e) => onShowFurnitureChange(e.target.checked)} />
+        Hiện nội thất
       </label>
 
       <label className="view3d-control">

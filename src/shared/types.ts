@@ -45,6 +45,46 @@ export interface FloorPlanRequest {
   additionalRequirements?: string;
 }
 
+export type FurnitureType =
+  | 'bed_double'
+  | 'bed_single'
+  | 'wardrobe'
+  | 'sofa'
+  | 'coffee_table'
+  | 'tv_unit'
+  | 'dining_table'
+  | 'kitchen_counter'
+  | 'refrigerator'
+  | 'bathtub'
+  | 'sink'
+  | 'toilet'
+  | 'aquarium'
+  | 'plant_pot'
+  | 'floor_lamp'
+  | 'ceiling_light'
+  | 'altar'
+  | 'car'
+  | 'storage_shelf';
+
+export interface FurnitureItem {
+  id: string;
+  type: FurnitureType;
+  /** id của phòng chứa món đồ này */
+  roomId: string;
+  floor: number;
+  /** Tâm món đồ theo trục X (mét, hệ toạ độ mặt bằng) */
+  x: number;
+  /** Tâm món đồ theo trục Y */
+  y: number;
+  /** Kích thước theo trục cục bộ X, TRƯỚC khi xoay */
+  width: number;
+  /** Kích thước theo trục cục bộ Y, TRƯỚC khi xoay */
+  depth: number;
+  height: number;
+  /** Góc xoay quanh trục đứng, tính bằng độ */
+  rotationDeg: number;
+}
+
 export interface FloorPlan {
   id: string;
   createdAt: string;
@@ -60,6 +100,8 @@ export interface FloorPlan {
   rawRequest: FloorPlanRequest;
   /** Vật liệu, hoạ tiết, màu sơn tường/nền/trần/cửa/cửa sổ áp dụng cho phối cảnh 3D */
   materials: HouseMaterials;
+  /** Nội thất (giường, sofa, tivi, bồn tắm, bể cá, cây cảnh, đèn...) tự sinh theo từng phòng */
+  furniture: FurnitureItem[];
 }
 
 export interface FloorPlanSummary {

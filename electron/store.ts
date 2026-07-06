@@ -2,6 +2,7 @@ import { app, safeStorage } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { withDefaultMaterials } from '../src/shared/materials';
+import { generateFurniture } from '../src/shared/furnitureLayout';
 import type { FloorPlan, FloorPlanSummary } from '../src/shared/types';
 
 interface Settings {
@@ -84,8 +85,11 @@ export function getDesign(id: string): FloorPlan | null {
   const file = path.join(designsDir(), `${id}.json`);
   if (!fs.existsSync(file)) return null;
   const plan: FloorPlan = JSON.parse(fs.readFileSync(file, 'utf-8'));
-  // Thiết kế lưu trước khi có tính năng vật liệu sẽ không có field "materials" => bù mặc định
+  // Thiết kế lưu trước khi có tính năng vật liệu / nội thất sẽ thiếu các field này => bù mặc định
   plan.materials = withDefaultMaterials(plan.materials);
+  if (!Array.isArray(plan.furniture)) {
+    plan.furniture = generateFurniture(plan.rooms);
+  }
   return plan;
 }
 

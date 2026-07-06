@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { buildSystemPrompt, buildUserPrompt } from '../src/shared/promptBuilder';
 import { layoutFloorsWithStairColumn } from '../src/shared/layoutEngine';
+import { generateFurniture } from '../src/shared/furnitureLayout';
 import { DEFAULT_MATERIALS } from '../src/shared/materials';
 import type { FloorPlan, FloorPlanRequest, RoomSpec, RoomType } from '../src/shared/types';
 
@@ -97,6 +98,9 @@ function normalizeFloorPlan(raw: any, request: FloorPlanRequest): FloorPlan {
 
   const totalBuildAreaM2 = rooms.reduce((sum, r) => sum + r.width * r.height, 0);
 
+  // Bước 3: tự động bố trí nội thất (giường, sofa, tivi, bồn tắm, bể cá, cây cảnh, đèn...) theo từng phòng
+  const furniture = generateFurniture(rooms);
+
   return {
     id: randomUUID(),
     createdAt: new Date().toISOString(),
@@ -113,6 +117,7 @@ function normalizeFloorPlan(raw: any, request: FloorPlanRequest): FloorPlan {
     designNotes: typeof raw?.designNotes === 'string' ? raw.designNotes : '',
     rawRequest: request,
     materials: { ...DEFAULT_MATERIALS },
+    furniture,
   };
 }
 
