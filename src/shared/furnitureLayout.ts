@@ -80,6 +80,16 @@ function furnitureForRoom(room: RoomSpec): FurnitureItem[] {
       const tableW = Math.min(1.6, width - MARGIN * 2);
       const tableD = Math.min(0.9, height - MARGIN * 2);
       push('dining_table', cx, cy, tableW, tableD, 0.75);
+
+      const chairSize = 0.42;
+      const chairGap = 0.12;
+      if (height - tableD - MARGIN * 2 > (chairSize + chairGap) * 2) {
+        push('dining_chair', cx - tableW * 0.22, cy - tableD / 2 - chairGap - chairSize / 2, chairSize, chairSize, 0.9, 0);
+        push('dining_chair', cx + tableW * 0.22, cy - tableD / 2 - chairGap - chairSize / 2, chairSize, chairSize, 0.9, 0);
+        push('dining_chair', cx - tableW * 0.22, cy + tableD / 2 + chairGap + chairSize / 2, chairSize, chairSize, 0.9, 180);
+        push('dining_chair', cx + tableW * 0.22, cy + tableD / 2 + chairGap + chairSize / 2, chairSize, chairSize, 0.9, 180);
+      }
+
       push('ceiling_light', cx, cy, 0.4, 0.4, 0.05);
       break;
     }

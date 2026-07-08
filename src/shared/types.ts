@@ -53,6 +53,7 @@ export type FurnitureType =
   | 'coffee_table'
   | 'tv_unit'
   | 'dining_table'
+  | 'dining_chair'
   | 'kitchen_counter'
   | 'refrigerator'
   | 'bathtub'

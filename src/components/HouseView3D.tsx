@@ -27,14 +27,19 @@ import {
   createFloorMaterial,
   createCeilingMaterial,
   createDoorMaterial,
+  createDoorPanelMaterial,
   createFrameMaterial,
   createGlassMaterial,
+  createHardwareMaterial,
+  createGarageDoorMaterial,
 } from '../babylon/materialFactory';
 import { buildFurnitureItem, clearFurnitureMaterialCache } from '../babylon/furnitureFactory';
 
 const SEAM_GAP = 0.004;
 const WALL_TRIM = WALL_THICKNESS / 2;
 const CEILING_THICKNESS = 0.08;
+const SKIRTING_HEIGHT = 0.1;
+const CROWN_HEIGHT = 0.05;
 
 export type FloorFilter = 'all' | number;
 
@@ -139,16 +144,15 @@ const HouseView3D = forwardRef<HouseView3DHandle, HouseView3DProps>(function Hou
     const floorMat = createFloorMaterial(scene, plan.materials);
     const ceilingMat = createCeilingMaterial(scene, plan.materials);
     const doorMat = createDoorMaterial(scene, plan.materials);
+    const doorPanelMat = createDoorPanelMaterial(scene, plan.materials);
     const frameMat = createFrameMaterial(scene, plan.materials);
     const glassMat = createGlassMaterial(scene, plan.materials);
+    const hardwareMat = createHardwareMaterial(scene);
+    const garageDoorMat = createGarageDoorMaterial(scene);
 
     const groundMat = new StandardMaterial('groundMat', scene);
     groundMat.diffuseColor = Color3.FromHexString('#8fbf6f');
     groundMat.specularColor = new Color3(0, 0, 0);
-
-    const garageDoorMat = new StandardMaterial('garageDoorMat', scene);
-    garageDoorMat.diffuseColor = Color3.FromHexString('#9aa0a8');
-    garageDoorMat.specularColor = new Color3(0.3, 0.3, 0.3);
 
     const roofMat = new StandardMaterial('roofMat', scene);
     roofMat.diffuseColor = Color3.FromHexString('#8a4a3a');
@@ -197,7 +201,7 @@ const HouseView3D = forwardRef<HouseView3DHandle, HouseView3DProps>(function Hou
     geometry.wallSegments
       .filter((seg) => visibleFloors.includes(seg.floor))
       .forEach((seg) => buildWallSegment(scene, seg, floorY(seg.floor), {
-        wallMat, glassMat, doorMat, frameMat, garageDoorMat, shadowGen, castShadow: wallOpacity >= 0.95,
+        wallMat, glassMat, doorMat, doorPanelMat, frameMat, hardwareMat, garageDoorMat, shadowGen, castShadow: wallOpacity >= 0.95,
       }));
 
     // --- Mái nhà ---
@@ -261,7 +265,9 @@ interface WallMaterials {
   wallMat: StandardMaterial;
   glassMat: StandardMaterial;
   doorMat: StandardMaterial;
+  doorPanelMat: StandardMaterial;
   frameMat: StandardMaterial;
+  hardwareMat: StandardMaterial;
   garageDoorMat: StandardMaterial;
   shadowGen: ShadowGenerator;
   castShadow: boolean;
@@ -305,10 +311,38 @@ function buildWallSegment(
     return box;
   }
 
+  function sphereAt(along: number, yPos: number, name: string, material: StandardMaterial, diam: number, outward: number) {
+    const midX = seg.x1 + dirX * along;
+    const midZ = seg.y1 + dirY * along;
+    // đẩy tay nắm nhô ra khỏi mặt tường 1 chút theo phương pháp tuyến của tường
+    const normalX = Math.sin(angle) * outward;
+    const normalZ = -Math.cos(angle) * outward;
+    const s = MeshBuilder.CreateSphere(name, { diameter: diam, segments: 10 }, scene);
+    s.position.set(midX + normalX, baseY + yPos, midZ + normalZ);
+    s.material = material;
+    return s;
+  }
+
   const opening = seg.opening;
 
+  // --- Chân tường (skirting) + phào trần (crown) — chạy dọc phần tường KHÔNG có lỗ mở.
+  // Dùng đúng WALL_THICKNESS (không nhô thêm ra ngoài) để khớp với phép cắt góc (trim) của tường,
+  // tránh chồng thể tích giữa 2 đoạn vuông góc ở góc phòng (nguyên nhân gây z-fighting/nhấp nháy).
+  // const trimRanges: [number, number][] = opening
+  //   ? [[usableStart, clamp(opening.offset, usableStart, usableEnd)], [clamp(opening.offset + opening.width, usableStart, usableEnd), usableEnd]]
+  //   : [[usableStart, usableEnd]];
+
+  // trimRanges.forEach(([s, e], idx) => {
+  //   const skirt = boxAlong(s, e, 0, SKIRTING_HEIGHT, `wall-${seg.id}-skirt-${idx}`, mats.frameMat);
+  //   const crown = boxAlong(s, e, WALL_HEIGHT - CROWN_HEIGHT, WALL_HEIGHT, `wall-${seg.id}-crown-${idx}`, mats.frameMat);
+  //   if (mats.castShadow) {
+  //     if (skirt) mats.shadowGen.addShadowCaster(skirt);
+  //     if (crown) mats.shadowGen.addShadowCaster(crown);
+  //   }
+  // });
+
   if (!opening) {
-    const wall = boxAlong(usableStart, usableEnd, 0, WALL_HEIGHT, `wall-${seg.id}`, mats.wallMat);
+    const wall = boxAlong(usableStart, usableEnd, SKIRTING_HEIGHT, WALL_HEIGHT - CROWN_HEIGHT, `wall-${seg.id}`, mats.wallMat);
     if (wall && mats.castShadow) mats.shadowGen.addShadowCaster(wall);
     return;
   }
@@ -317,8 +351,8 @@ function buildWallSegment(
   const openEnd = clamp(opening.offset + opening.width, usableStart, usableEnd);
   const trimMat = opening.type === 'garage_door' ? mats.wallMat : mats.frameMat;
 
-  const leftWall = boxAlong(usableStart, openStart, 0, WALL_HEIGHT, `wall-${seg.id}-left`, mats.wallMat);
-  const rightWall = boxAlong(openEnd, usableEnd, 0, WALL_HEIGHT, `wall-${seg.id}-right`, mats.wallMat);
+  const leftWall = boxAlong(usableStart, openStart, SKIRTING_HEIGHT, WALL_HEIGHT - CROWN_HEIGHT, `wall-${seg.id}-left`, mats.wallMat);
+  const rightWall = boxAlong(openEnd, usableEnd, SKIRTING_HEIGHT, WALL_HEIGHT - CROWN_HEIGHT, `wall-${seg.id}-right`, mats.wallMat);
   const lintel = boxAlong(openStart, openEnd, opening.topHeight, WALL_HEIGHT, `wall-${seg.id}-lintel`, trimMat);
   let sill: Mesh | null = null;
   if (opening.sillHeight > 0) {
@@ -333,9 +367,31 @@ function buildWallSegment(
 
   if (opening.type === 'window') {
     boxAlong(openStart, openEnd, opening.sillHeight, opening.topHeight, `glass-${seg.id}`, mats.glassMat, WALL_THICKNESS * 0.25);
+
+    // Khung song cửa hình chữ thập (mullion) cho chân thực hơn thay vì tấm kính trơn
+    const midAlong = (openStart + openEnd) / 2;
+    const midHeight = (opening.sillHeight + opening.topHeight) / 2;
+    boxAlong(midAlong - 0.02, midAlong + 0.02, opening.sillHeight, opening.topHeight, `mullionV-${seg.id}`, mats.frameMat, WALL_THICKNESS * 0.3);
+    boxAlong(openStart, openEnd, midHeight - 0.02, midHeight + 0.02, `mullionH-${seg.id}`, mats.frameMat, WALL_THICKNESS * 0.3);
   } else {
     const panelMat = opening.type === 'garage_door' ? mats.garageDoorMat : mats.doorMat;
     boxAlong(openStart, openEnd, 0, opening.topHeight, `door-${seg.id}`, panelMat, WALL_THICKNESS * 0.3);
+
+    if (opening.type === 'door') {
+      // 2 panel chìm trang trí trên cánh cửa
+      const inset = 0.07;
+      const panelWidth = openEnd - openStart - inset * 2;
+      if (panelWidth > 0.12) {
+        const gap = 0.05;
+        const totalH = opening.topHeight - inset * 2 - gap;
+        const panelH = totalH / 2;
+        boxAlong(openStart + inset, openEnd - inset, inset, inset + panelH, `doorPanel1-${seg.id}`, mats.doorPanelMat, WALL_THICKNESS * 0.22);
+        boxAlong(openStart + inset, openEnd - inset, inset + panelH + gap, opening.topHeight - inset, `doorPanel2-${seg.id}`, mats.doorPanelMat, WALL_THICKNESS * 0.22);
+      }
+      // Tay nắm cửa
+      const handleAlong = openEnd - 0.09;
+      sphereAt(handleAlong, 1.0, `handle-${seg.id}`, mats.hardwareMat, 0.05, WALL_THICKNESS * 0.6);
+    }
   }
 }
 

@@ -73,6 +73,12 @@ function drawWallPatternTexture(scene: Scene, pattern: WallPatternId, baseColor:
       for (let x = offset; x < size; x += size / 3) {
         ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + rowH); ctx.stroke();
       }
+      // Chút biến sắc nhẹ từng viên gạch cho đỡ phẳng
+      for (let x = offset - size / 3; x < size; x += size / 3) {
+        const tint = (Math.random() - 0.5) * 10;
+        ctx.fillStyle = shade(baseColor, tint);
+        ctx.fillRect(x + 2, y + 2, size / 3 - 4, rowH - 4);
+      }
     }
   } else if (pattern === 'stripes') {
     const stripeColor = shade(baseColor, -14);
@@ -87,6 +93,10 @@ function drawWallPatternTexture(scene: Scene, pattern: WallPatternId, baseColor:
     ctx.strokeStyle = shade(baseColor, -32);
     ctx.lineWidth = 3;
     ctx.strokeRect(size * 0.08, size * 0.64, size * 0.84, size * 0.3);
+    // Đường chỉ trang trí phía trên tấm ốp
+    ctx.strokeStyle = shade(baseColor, -24);
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(0, size * 0.58); ctx.lineTo(size, size * 0.58); ctx.stroke();
   }
 
   tex.update();
@@ -98,26 +108,23 @@ function drawWallPatternTexture(scene: Scene, pattern: WallPatternId, baseColor:
 export function createFloorMaterial(scene: Scene, materials: HouseMaterials): StandardMaterial {
   const mat = baseMaterial(scene, `floorMat-${materials.floorMaterial}-${materials.floorColor}`);
   const tex = drawFloorTexture(scene, materials.floorMaterial, materials.floorColor);
-  if (tex) {
-    applyTiledTexture(mat, tex, 6, 6);
-  } else {
-    mat.diffuseColor = Color3.FromHexString(materials.floorColor);
-  }
+  applyTiledTexture(mat, tex, 6, 6);
 
-  if (materials.floorMaterial === 'marble') mat.specularColor = new Color3(0.45, 0.45, 0.45);
+  if (materials.floorMaterial === 'marble') mat.specularColor = new Color3(0.5, 0.5, 0.5);
   else if (materials.floorMaterial === 'carpet') mat.specularColor = new Color3(0, 0, 0);
+  else if (materials.floorMaterial === 'wood') mat.specularColor = new Color3(0.15, 0.15, 0.15);
 
   return mat;
 }
 
-function drawFloorTexture(scene: Scene, id: HouseMaterials['floorMaterial'], baseColor: string): DynamicTexture | null {
+function drawFloorTexture(scene: Scene, id: HouseMaterials['floorMaterial'], baseColor: string): DynamicTexture {
   const size = 256;
+  const tex = new DynamicTexture(`floorTex-${id}-${baseColor}`, { width: size, height: size }, scene, true);
+  const ctx = tex.getContext() as CanvasRenderingContext2D;
+  ctx.fillStyle = baseColor;
+  ctx.fillRect(0, 0, size, size);
 
   if (id === 'tile_light' || id === 'tile_dark') {
-    const tex = new DynamicTexture(`floorTex-${id}-${baseColor}`, { width: size, height: size }, scene, true);
-    const ctx = tex.getContext() as CanvasRenderingContext2D;
-    ctx.fillStyle = baseColor;
-    ctx.fillRect(0, 0, size, size);
     ctx.strokeStyle = shade(baseColor, -22);
     ctx.lineWidth = 4;
     const cell = size / 4;
@@ -125,15 +132,7 @@ function drawFloorTexture(scene: Scene, id: HouseMaterials['floorMaterial'], bas
       ctx.beginPath(); ctx.moveTo(i * cell, 0); ctx.lineTo(i * cell, size); ctx.stroke();
       ctx.beginPath(); ctx.moveTo(0, i * cell); ctx.lineTo(size, i * cell); ctx.stroke();
     }
-    tex.update();
-    return tex;
-  }
-
-  if (id === 'wood') {
-    const tex = new DynamicTexture(`floorTex-wood-${baseColor}`, { width: size, height: size }, scene, true);
-    const ctx = tex.getContext() as CanvasRenderingContext2D;
-    ctx.fillStyle = baseColor;
-    ctx.fillRect(0, 0, size, size);
+  } else if (id === 'wood') {
     const plankH = size / 6;
     for (let i = 0; i < 6; i++) {
       ctx.strokeStyle = shade(baseColor, -22);
@@ -146,11 +145,46 @@ function drawFloorTexture(scene: Scene, id: HouseMaterials['floorMaterial'], bas
         ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(size, y); ctx.stroke();
       }
     }
-    tex.update();
-    return tex;
+  } else if (id === 'marble') {
+    ctx.lineWidth = 1.5;
+    for (let i = 0; i < 6; i++) {
+      ctx.strokeStyle = shade(baseColor, Math.random() > 0.5 ? -20 : 12);
+      ctx.beginPath();
+      ctx.moveTo(Math.random() * size, Math.random() * size);
+      ctx.bezierCurveTo(
+        Math.random() * size, Math.random() * size,
+        Math.random() * size, Math.random() * size,
+        Math.random() * size, Math.random() * size,
+      );
+      ctx.stroke();
+    }
+  } else if (id === 'concrete') {
+    for (let i = 0; i < 500; i++) {
+      ctx.fillStyle = shade(baseColor, (Math.random() - 0.5) * 22);
+      const px = Math.random() * size;
+      const py = Math.random() * size;
+      const r = Math.random() * 1.6 + 0.4;
+      ctx.beginPath();
+      ctx.arc(px, py, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (id === 'carpet') {
+    for (let i = 0; i < 1000; i++) {
+      ctx.strokeStyle = shade(baseColor, (Math.random() - 0.5) * 18);
+      ctx.lineWidth = 1;
+      const px = Math.random() * size;
+      const py = Math.random() * size;
+      const len = 2 + Math.random() * 2;
+      const ang = Math.random() * Math.PI;
+      ctx.beginPath();
+      ctx.moveTo(px, py);
+      ctx.lineTo(px + Math.cos(ang) * len, py + Math.sin(ang) * len);
+      ctx.stroke();
+    }
   }
 
-  return null; // marble / concrete / carpet: màu trơn là đủ chân thực cho mô hình sơ bộ
+  tex.update();
+  return tex;
 }
 
 // ---------- Trần nhà ----------
@@ -194,7 +228,7 @@ function drawCeilingTexture(scene: Scene, pattern: CeilingPatternId, baseColor: 
   return tex;
 }
 
-// ---------- Cửa ra vào & khung cửa sổ ----------
+// ---------- Cửa ra vào, khung cửa sổ & phụ kiện ----------
 
 const DOOR_SPECULAR: Record<DoorMaterialId, number> = {
   wood: 0.08,
@@ -206,6 +240,15 @@ const DOOR_SPECULAR: Record<DoorMaterialId, number> = {
 export function createDoorMaterial(scene: Scene, materials: HouseMaterials): StandardMaterial {
   const mat = baseMaterial(scene, `doorMat-${materials.doorMaterial}-${materials.doorColor}`);
   mat.diffuseColor = Color3.FromHexString(materials.doorColor);
+  const s = DOOR_SPECULAR[materials.doorMaterial] ?? 0.1;
+  mat.specularColor = new Color3(s, s, s);
+  return mat;
+}
+
+/** Màu tối hơn 1 chút so với cửa chính, dùng cho panel chìm trang trí trên cánh cửa */
+export function createDoorPanelMaterial(scene: Scene, materials: HouseMaterials): StandardMaterial {
+  const mat = baseMaterial(scene, `doorPanelMat-${materials.doorMaterial}-${materials.doorColor}`);
+  mat.diffuseColor = Color3.FromHexString(shade(materials.doorColor, -18));
   const s = DOOR_SPECULAR[materials.doorMaterial] ?? 0.1;
   mat.specularColor = new Color3(s, s, s);
   return mat;
@@ -229,5 +272,35 @@ export function createGlassMaterial(scene: Scene, materials: HouseMaterials): St
   mat.diffuseColor = Color3.FromHexString(materials.glassTint);
   mat.alpha = 0.4;
   mat.backFaceCulling = false;
+  return mat;
+}
+
+/** Vật liệu kim loại dùng cho tay nắm cửa, bản lề, vòi nước... */
+export function createHardwareMaterial(scene: Scene): StandardMaterial {
+  const mat = baseMaterial(scene, 'hardwareMat');
+  mat.diffuseColor = Color3.FromHexString('#c7c9cc');
+  mat.specularColor = new Color3(0.65, 0.65, 0.65);
+  return mat;
+}
+
+/** Cửa gara: hoạ tiết rãnh ngang thay vì màu phẳng, cho chân thực hơn */
+export function createGarageDoorMaterial(scene: Scene): StandardMaterial {
+  const mat = baseMaterial(scene, 'garageDoorMat');
+  const base = '#9aa0a8';
+  const size = 256;
+  const tex = new DynamicTexture('garageDoorTex', { width: size, height: size }, scene, true);
+  const ctx = tex.getContext() as CanvasRenderingContext2D;
+  ctx.fillStyle = base;
+  ctx.fillRect(0, 0, size, size);
+  ctx.strokeStyle = shade(base, -28);
+  ctx.lineWidth = 5;
+  const rows = 5;
+  for (let i = 0; i <= rows; i++) {
+    const y = (size / rows) * i;
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(size, y); ctx.stroke();
+  }
+  tex.update();
+  applyTiledTexture(mat, tex, 1, 1);
+  mat.specularColor = new Color3(0.35, 0.35, 0.35);
   return mat;
 }
