@@ -84,6 +84,8 @@ export interface FurnitureItem {
   height: number;
   /** Góc xoay quanh trục đứng, tính bằng độ */
   rotationDeg: number;
+  /** Ảnh vật liệu/nội thất quét từ ngoài (data URL), nếu có sẽ áp làm texture cho món đồ này */
+  customTextureDataUrl?: string;
 }
 
 export interface FloorPlan {

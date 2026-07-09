@@ -1,7 +1,10 @@
-import { Color3, MeshBuilder, Scene, StandardMaterial, TransformNode } from '@babylonjs/core';
+import { Color3, MeshBuilder, Scene, StandardMaterial, Texture, TransformNode } from '@babylonjs/core';
 import type { FurnitureItem } from '../shared/types';
 
 const materialCache = new Map<string, StandardMaterial>();
+
+// Cache material có texture quét từ ngoài, key theo data URL để không tạo lại texture mỗi lần build 1 món đồ
+const textureMaterialCache = new Map<string, StandardMaterial>();
 
 function mat(scene: Scene, hex: string, key: string, alpha?: number, glow?: boolean, specular?: number): StandardMaterial {
   const cacheKey = `${key}-${hex}-${alpha ?? 1}-${glow ? 1 : 0}-${specular ?? 0.05}`;
@@ -19,6 +22,21 @@ function mat(scene: Scene, hex: string, key: string, alpha?: number, glow?: bool
 /** Gọi khi tạo lại scene mới để không giữ tham chiếu vật liệu của scene cũ đã dispose */
 export function clearFurnitureMaterialCache(): void {
   materialCache.clear();
+  textureMaterialCache.clear();
+}
+
+/** Tạo (hoặc lấy từ cache) 1 material dùng ảnh quét từ ngoài (data URL) làm diffuse texture */
+function getFurnitureTextureMaterial(scene: Scene, dataUrl: string): StandardMaterial {
+  const cached = textureMaterialCache.get(dataUrl);
+  if (cached) return cached;
+  const m = new StandardMaterial(`furnitureCustomTex-${textureMaterialCache.size}`, scene);
+  const tex = new Texture(dataUrl, scene);
+  tex.uScale = 2;
+  tex.vScale = 2;
+  m.diffuseTexture = tex;
+  m.specularColor = new Color3(0.05, 0.05, 0.05);
+  textureMaterialCache.set(dataUrl, m);
+  return m;
 }
 
 /**
@@ -30,6 +48,8 @@ export function buildFurnitureItem(scene: Scene, item: FurnitureItem, baseY: num
   const root = new TransformNode(`furniture-${item.id}`, scene);
   root.position.set(item.x, baseY, item.y);
   root.rotation.y = (item.rotationDeg * Math.PI) / 180;
+  // Gắn metadata để nhận diện món đồ khi người dùng click chọn trực tiếp trong khung 3D
+  root.metadata = { furnitureId: item.id };
 
   const w = item.width;
   const d = item.depth;
@@ -236,6 +256,21 @@ export function buildFurnitureItem(scene: Scene, item: FurnitureItem, baseY: num
 
     default:
       box('generic', w, h, d, 0, h / 2, 0, '#a0a0a0');
+  }
+
+  // Nếu người dùng đã quét/chọn ảnh riêng cho món đồ này, phủ texture lên tất cả các khối “thân chính”
+  // (bỏ qua phần kính trong suốt và phần phát sáng như bóng đèn, màn hình tivi... để giữ hiệu ứng đúng).
+  if (item.customTextureDataUrl) {
+    const texMat = getFurnitureTextureMaterial(scene, item.customTextureDataUrl);
+    root.getChildMeshes().forEach((mesh) => {
+      const meshMat = mesh.material as StandardMaterial | null;
+      if (!meshMat) return;
+      const isGlassLike = meshMat.alpha < 0.99;
+      const isGlow = !meshMat.emissiveColor.equals(Color3.Black());
+      if (!isGlassLike && !isGlow) {
+        mesh.material = texMat;
+      }
+    });
   }
 
   return root;

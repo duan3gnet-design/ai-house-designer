@@ -40,11 +40,27 @@ function applyTiledTexture(mat: StandardMaterial, texture: DynamicTexture, uScal
   mat.diffuseTexture = texture;
 }
 
+/**
+ * Áp 1 ảnh do người dùng quét/chọn từ ngoài (data URL) làm texture, thay cho hoạ tiết vẽ bằng canvas.
+ * Dùng chung cho tường / nền / trần / cửa / khung cửa sổ.
+ */
+function applyCustomTexture(scene: Scene, mat: StandardMaterial, dataUrl: string, uScale: number, vScale: number): void {
+  const tex = new Texture(dataUrl, scene);
+  tex.wrapU = Texture.WRAP_ADDRESSMODE;
+  tex.wrapV = Texture.WRAP_ADDRESSMODE;
+  tex.uScale = uScale;
+  tex.vScale = vScale;
+  mat.diffuseTexture = tex;
+}
+
 // ---------- Tường ----------
 
 export function createWallMaterial(scene: Scene, materials: HouseMaterials): StandardMaterial {
-  const mat = baseMaterial(scene, `wallMat-${materials.wallPattern}-${materials.wallColor}`);
-  if (materials.wallPattern === 'plain') {
+  const key = materials.wallTextureDataUrl ? 'custom' : `${materials.wallPattern}-${materials.wallColor}`;
+  const mat = baseMaterial(scene, `wallMat-${key}`);
+  if (materials.wallTextureDataUrl) {
+    applyCustomTexture(scene, mat, materials.wallTextureDataUrl, 4, 2);
+  } else if (materials.wallPattern === 'plain') {
     mat.diffuseColor = Color3.FromHexString(materials.wallColor);
   } else {
     const tex = drawWallPatternTexture(scene, materials.wallPattern, materials.wallColor);
@@ -106,9 +122,15 @@ function drawWallPatternTexture(scene: Scene, pattern: WallPatternId, baseColor:
 // ---------- Nền nhà ----------
 
 export function createFloorMaterial(scene: Scene, materials: HouseMaterials): StandardMaterial {
-  const mat = baseMaterial(scene, `floorMat-${materials.floorMaterial}-${materials.floorColor}`);
-  const tex = drawFloorTexture(scene, materials.floorMaterial, materials.floorColor);
-  applyTiledTexture(mat, tex, 6, 6);
+  const key = materials.floorTextureDataUrl ? 'custom' : `${materials.floorMaterial}-${materials.floorColor}`;
+  const mat = baseMaterial(scene, `floorMat-${key}`);
+
+  if (materials.floorTextureDataUrl) {
+    applyCustomTexture(scene, mat, materials.floorTextureDataUrl, 6, 6);
+  } else {
+    const tex = drawFloorTexture(scene, materials.floorMaterial, materials.floorColor);
+    applyTiledTexture(mat, tex, 6, 6);
+  }
 
   if (materials.floorMaterial === 'marble') mat.specularColor = new Color3(0.5, 0.5, 0.5);
   else if (materials.floorMaterial === 'carpet') mat.specularColor = new Color3(0, 0, 0);
@@ -190,8 +212,11 @@ function drawFloorTexture(scene: Scene, id: HouseMaterials['floorMaterial'], bas
 // ---------- Trần nhà ----------
 
 export function createCeilingMaterial(scene: Scene, materials: HouseMaterials): StandardMaterial {
-  const mat = baseMaterial(scene, `ceilingMat-${materials.ceilingPattern}-${materials.ceilingColor}`);
-  if (materials.ceilingPattern === 'plain') {
+  const key = materials.ceilingTextureDataUrl ? 'custom' : `${materials.ceilingPattern}-${materials.ceilingColor}`;
+  const mat = baseMaterial(scene, `ceilingMat-${key}`);
+  if (materials.ceilingTextureDataUrl) {
+    applyCustomTexture(scene, mat, materials.ceilingTextureDataUrl, 3, 3);
+  } else if (materials.ceilingPattern === 'plain') {
     mat.diffuseColor = Color3.FromHexString(materials.ceilingColor);
   } else {
     const tex = drawCeilingTexture(scene, materials.ceilingPattern, materials.ceilingColor);
@@ -238,8 +263,13 @@ const DOOR_SPECULAR: Record<DoorMaterialId, number> = {
 };
 
 export function createDoorMaterial(scene: Scene, materials: HouseMaterials): StandardMaterial {
-  const mat = baseMaterial(scene, `doorMat-${materials.doorMaterial}-${materials.doorColor}`);
-  mat.diffuseColor = Color3.FromHexString(materials.doorColor);
+  const key = materials.doorTextureDataUrl ? 'custom' : `${materials.doorMaterial}-${materials.doorColor}`;
+  const mat = baseMaterial(scene, `doorMat-${key}`);
+  if (materials.doorTextureDataUrl) {
+    applyCustomTexture(scene, mat, materials.doorTextureDataUrl, 1, 1);
+  } else {
+    mat.diffuseColor = Color3.FromHexString(materials.doorColor);
+  }
   const s = DOOR_SPECULAR[materials.doorMaterial] ?? 0.1;
   mat.specularColor = new Color3(s, s, s);
   return mat;
@@ -261,9 +291,14 @@ const FRAME_COLORS: Record<WindowFrameMaterialId, string> = {
 };
 
 export function createFrameMaterial(scene: Scene, materials: HouseMaterials): StandardMaterial {
-  const color = FRAME_COLORS[materials.windowFrameMaterial] ?? '#c9ccd1';
-  const mat = baseMaterial(scene, `frameMat-${materials.windowFrameMaterial}`);
-  mat.diffuseColor = Color3.FromHexString(color);
+  const key = materials.windowFrameTextureDataUrl ? 'custom' : materials.windowFrameMaterial;
+  const mat = baseMaterial(scene, `frameMat-${key}`);
+  if (materials.windowFrameTextureDataUrl) {
+    applyCustomTexture(scene, mat, materials.windowFrameTextureDataUrl, 1, 1);
+  } else {
+    const color = FRAME_COLORS[materials.windowFrameMaterial] ?? '#c9ccd1';
+    mat.diffuseColor = Color3.FromHexString(color);
+  }
   return mat;
 }
 

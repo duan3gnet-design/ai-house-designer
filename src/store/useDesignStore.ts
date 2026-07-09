@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { FloorPlan, FloorPlanRequest, FloorPlanSummary, HouseMaterials } from '../shared/types';
+import type { FloorPlan, FloorPlanRequest, FloorPlanSummary, HouseMaterials, FurnitureItem } from '../shared/types';
 
 interface DesignState {
   currentPlan: FloorPlan | null;
@@ -15,6 +15,8 @@ interface DesignState {
   selectDesign: (id: string) => Promise<void>;
   removeDesign: (id: string) => Promise<void>;
   updateMaterials: (partial: Partial<HouseMaterials>) => Promise<void>;
+  updateFurnitureItem: (itemId: string, partial: Partial<FurnitureItem>) => Promise<void>;
+  removeFurnitureItem: (itemId: string) => Promise<void>;
   clearError: () => void;
 }
 
@@ -66,6 +68,28 @@ export const useDesignStore = create<DesignState>((set, get) => ({
     const current = get().currentPlan;
     if (!current) return;
     const updated: FloorPlan = { ...current, materials: { ...current.materials, ...partial } };
+    set({ currentPlan: updated });
+    await window.api.saveDesign(updated);
+  },
+
+  updateFurnitureItem: async (itemId, partial) => {
+    const current = get().currentPlan;
+    if (!current) return;
+    const updated: FloorPlan = {
+      ...current,
+      furniture: current.furniture.map((item) => (item.id === itemId ? { ...item, ...partial } : item)),
+    };
+    set({ currentPlan: updated });
+    await window.api.saveDesign(updated);
+  },
+
+  removeFurnitureItem: async (itemId) => {
+    const current = get().currentPlan;
+    if (!current) return;
+    const updated: FloorPlan = {
+      ...current,
+      furniture: current.furniture.filter((item) => item.id !== itemId),
+    };
     set({ currentPlan: updated });
     await window.api.saveDesign(updated);
   },

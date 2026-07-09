@@ -12,6 +12,11 @@ import {
   Color3,
   Color4,
   Vector3,
+  HighlightLayer,
+  PointerEventTypes,
+  TransformNode,
+  type Node,
+  type AbstractMesh,
 } from '@babylonjs/core';
 import type { FloorPlan } from '../shared/types';
 import {
@@ -55,14 +60,20 @@ interface HouseView3DProps {
   showCeiling: boolean;
   showFurniture: boolean;
   wallOpacity: number;
+  /** id món nội thất đang được chọn để hiển thị viền sáng, null nếu chưa chọn gì */
+  selectedFurnitureId: string | null;
+  /** Gọi khi người dùng click chọn (hoặc bỏ chọn) 1 món nội thất trực tiếp trong khung 3D */
+  onSelectFurniture: (id: string | null) => void;
 }
 
 const HouseView3D = forwardRef<HouseView3DHandle, HouseView3DProps>(function HouseView3D(
-  { plan, floorFilter, showRoof, showCeiling, showFurniture, wallOpacity },
+  { plan, floorFilter, showRoof, showCeiling, showFurniture, wallOpacity, selectedFurnitureId, onSelectFurniture },
   ref,
 ) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const cameraRef = useRef<ArcRotateCamera | null>(null);
+  const highlightLayerRef = useRef<HighlightLayer | null>(null);
+  const furnitureRootsRef = useRef<Map<string, TransformNode>>(new Map());
 
   const allFloors = useMemo(
     () => Array.from(new Set(plan.rooms.map((r) => r.floor))).sort((a, b) => a - b),
@@ -91,6 +102,10 @@ const HouseView3D = forwardRef<HouseView3DHandle, HouseView3DProps>(function Hou
     const engine = new Engine(canvas, true, { preserveDrawingBuffer: true, stencil: true });
     const scene = new Scene(engine);
     scene.clearColor = new Color4(0.75, 0.86, 0.96, 1);
+
+    const highlightLayer = new HighlightLayer('furnitureHighlight', scene);
+    highlightLayerRef.current = highlightLayer;
+    furnitureRootsRef.current = new Map();
 
     const geometry = buildHouseGeometry(plan);
     const topFloor = allFloors[allFloors.length - 1];
@@ -228,12 +243,24 @@ const HouseView3D = forwardRef<HouseView3DHandle, HouseView3DProps>(function Hou
             ? floorY(item.floor) + SLAB_THICKNESS + WALL_HEIGHT - 0.08
             : floorY(item.floor) + SLAB_THICKNESS;
           const node = buildFurnitureItem(scene, item, baseY);
+          furnitureRootsRef.current.set(item.id, node);
           node.getChildMeshes().forEach((mesh) => {
             mesh.receiveShadows = true;
             shadowGen.addShadowCaster(mesh);
           });
         });
     }
+
+    // --- Click chọn nội thất trực tiếp trong khung 3D để sửa (POINTERTAP phân biệt với thao tác kéo xoay camera) ---
+    scene.onPointerObservable.add((pointerInfo) => {
+      if (pointerInfo.type !== PointerEventTypes.POINTERTAP) return;
+      const pickInfo = pointerInfo.pickInfo;
+      if (!pickInfo || !pickInfo.hit || !pickInfo.pickedMesh) {
+        onSelectFurniture(null);
+        return;
+      }
+      onSelectFurniture(findFurnitureId(pickInfo.pickedMesh));
+    });
 
     // --- Render loop & resize ---
     engine.runRenderLoop(() => scene.render());
@@ -253,13 +280,40 @@ const HouseView3D = forwardRef<HouseView3DHandle, HouseView3DProps>(function Hou
       engine.dispose();
       clearFurnitureMaterialCache();
       cameraRef.current = null;
+      highlightLayerRef.current = null;
+      furnitureRootsRef.current = new Map();
     };
   }, [plan, allFloors, floorFilter, showRoof, showCeiling, showFurniture, wallOpacity]);
+
+  // Áp viền sáng cho món nội thất đang được chọn — tách riêng khỏi effect dựng scene phía trên để đổi
+  // lựa chọn không làm build lại toàn bộ mô hình 3D (vẫn nằm trên scene/camera hiện có).
+  useEffect(() => {
+    const highlightLayer = highlightLayerRef.current;
+    if (!highlightLayer) return;
+    highlightLayer.removeAllMeshes();
+    if (!selectedFurnitureId) return;
+    const root = furnitureRootsRef.current.get(selectedFurnitureId);
+    if (!root) return;
+    root.getChildMeshes().forEach((mesh) => {
+      if (mesh instanceof Mesh) highlightLayer.addMesh(mesh, Color3.FromHexString('#facc15'));
+    });
+  }, [plan, selectedFurnitureId]);
 
   return <canvas ref={canvasRef} className="house-3d-canvas" />;
 });
 
 export default HouseView3D;
+
+/** Đi ngược lên chuỗi cha của 1 mesh để tìm TransformNode gốc có gắn metadata.furnitureId (xem furnitureFactory.ts) */
+function findFurnitureId(mesh: AbstractMesh): string | null {
+  let node: Node | null = mesh;
+  while (node) {
+    const meta = (node as { metadata?: { furnitureId?: string } }).metadata;
+    if (meta?.furnitureId) return meta.furnitureId;
+    node = node.parent;
+  }
+  return null;
+}
 
 interface WallMaterials {
   wallMat: StandardMaterial;

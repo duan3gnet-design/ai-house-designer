@@ -7,13 +7,23 @@ export type WindowFrameMaterialId = 'aluminum' | 'wood' | 'white_pvc';
 export interface HouseMaterials {
   wallColor: string;
   wallPattern: WallPatternId;
+  /** Ảnh vật liệu quét từ ngoài (data URL), nếu có sẽ thay thế hoạ tiết tường vẽ sẵn */
+  wallTextureDataUrl?: string;
   floorMaterial: FloorMaterialId;
   floorColor: string;
+  /** Ảnh vật liệu quét từ ngoài (data URL), nếu có sẽ thay thế hoạ tiết nền vẽ sẵn */
+  floorTextureDataUrl?: string;
   ceilingColor: string;
   ceilingPattern: CeilingPatternId;
+  /** Ảnh vật liệu quét từ ngoài (data URL), nếu có sẽ thay thế hoạ tiết trần vẽ sẵn */
+  ceilingTextureDataUrl?: string;
   doorMaterial: DoorMaterialId;
   doorColor: string;
+  /** Ảnh vật liệu cửa quét từ ngoài (data URL), nếu có sẽ thay thế màu cửa */
+  doorTextureDataUrl?: string;
   windowFrameMaterial: WindowFrameMaterialId;
+  /** Ảnh vật liệu khung cửa sổ quét từ ngoài (data URL), nếu có sẽ thay thế màu khung */
+  windowFrameTextureDataUrl?: string;
   glassTint: string;
 }
 

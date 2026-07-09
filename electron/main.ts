@@ -1,5 +1,6 @@
-import { app, BrowserWindow, ipcMain } from 'electron';
+import { app, BrowserWindow, ipcMain, dialog } from 'electron';
 import path from 'node:path';
+import fs from 'node:fs';
 import { generateFloorPlan } from './groqClient';
 import * as store from './store';
 import type { FloorPlanRequest, FloorPlan } from '../src/shared/types';
@@ -64,6 +65,33 @@ function registerIpcHandlers() {
   ipcMain.handle('designs:get', (_e, id: string) => store.getDesign(id));
   ipcMain.handle('designs:save', (_e, plan: FloorPlan) => store.saveDesign(plan));
   ipcMain.handle('designs:delete', (_e, id: string) => store.deleteDesign(id));
+
+  // Cho phép người dùng chọn 1 ảnh ngoài máy (vật liệu, cửa, nội thất...) để "quét" vào mô hình 3D.
+  // Đọc thẳng file thành base64 rồi trả về data URL — dữ liệu này sẽ được lưu luôn vào file
+  // thiết kế (.json) nên không phụ thuộc đường dẫn gốc trên máy người dùng.
+  ipcMain.handle('image:select', async (): Promise<{ dataUrl: string; fileName: string } | null> => {
+    const dialogOptions = {
+      title: 'Chọn ảnh vật liệu / cửa / nội thất',
+      properties: ['openFile'] as const,
+      filters: [{ name: 'Ảnh', extensions: ['png', 'jpg', 'jpeg', 'webp', 'bmp'] }],
+    };
+    const result = win
+      ? await dialog.showOpenDialog(win, dialogOptions)
+      : await dialog.showOpenDialog(dialogOptions);
+    if (result.canceled || result.filePaths.length === 0) return null;
+
+    const filePath = result.filePaths[0];
+    const stat = fs.statSync(filePath);
+    if (stat.size > 8 * 1024 * 1024) {
+      throw new Error('Ảnh quá lớn (tối đa 8MB). Vui lòng chọn ảnh nhỏ hơn.');
+    }
+
+    const buffer = fs.readFileSync(filePath);
+    const ext = path.extname(filePath).toLowerCase().replace('.', '');
+    const mime = ext === 'jpg' ? 'jpeg' : ext || 'png';
+    const dataUrl = `data:image/${mime};base64,${buffer.toString('base64')}`;
+    return { dataUrl, fileName: path.basename(filePath) };
+  });
 }
 
 app.whenReady().then(() => {

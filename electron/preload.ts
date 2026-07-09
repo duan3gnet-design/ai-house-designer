@@ -13,6 +13,10 @@ const api = {
   getDesign: (id: string): Promise<FloorPlan | null> => ipcRenderer.invoke('designs:get', id),
   saveDesign: (plan: FloorPlan): Promise<void> => ipcRenderer.invoke('designs:save', plan),
   deleteDesign: (id: string): Promise<void> => ipcRenderer.invoke('designs:delete', id),
+
+  /** Mở hộp thoại chọn ảnh (vật liệu/cửa/nội thất) từ máy, trả về data URL đã đọc sẵn */
+  selectImageFile: (): Promise<{ dataUrl: string; fileName: string } | null> =>
+    ipcRenderer.invoke('image:select'),
 };
 
 contextBridge.exposeInMainWorld('api', api);

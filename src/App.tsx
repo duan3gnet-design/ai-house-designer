@@ -8,6 +8,7 @@ import HouseView3D, { type HouseView3DHandle, type FloorFilter } from './compone
 import View3DConfigPanel from './components/View3DConfigPanel';
 import MaterialsPanel from './components/MaterialsPanel';
 import RoomList from './components/RoomList';
+import FurnitureEditPanel from './components/FurnitureEditPanel';
 import SettingsModal from './components/SettingsModal';
 
 type ViewMode = '2d' | '3d';
@@ -38,6 +39,10 @@ export default function App() {
   const [wallOpacity, setWallOpacity] = useState(0.2);
   const houseViewRef = useRef<HouseView3DHandle>(null);
 
+  // Món nội thất đang được chọn để sửa trực tiếp từ khung nhìn 3D (click chọn trong HouseView3D)
+  const [selectedFurnitureId, setSelectedFurnitureId] = useState<string | null>(null);
+  const selectedFurnitureItem = currentPlan?.furniture.find((f) => f.id === selectedFurnitureId) ?? null;
+
   const allFloors = useMemo(
     () => (currentPlan ? Array.from(new Set(currentPlan.rooms.map((r) => r.floor))).sort((a, b) => a - b) : []),
     [currentPlan],
@@ -54,7 +59,13 @@ export default function App() {
   // Khi đổi sang thiết kế khác, đưa bộ lọc tầng về "Tất cả" cho gọn
   useEffect(() => {
     setFloorFilter('all');
+    setSelectedFurnitureId(null);
   }, [currentPlan?.id]);
+
+  // Chỉ cho phép chọn nội thất khi đang xem 3D
+  useEffect(() => {
+    if (viewMode !== '3d') setSelectedFurnitureId(null);
+  }, [viewMode]);
 
   return (
     <div className="app-shell">
@@ -115,6 +126,8 @@ export default function App() {
                 showCeiling={showCeiling}
                 showFurniture={showFurniture}
                 wallOpacity={wallOpacity}
+                selectedFurnitureId={selectedFurnitureId}
+                onSelectFurniture={setSelectedFurnitureId}
               />
             )
           ) : (
@@ -168,6 +181,16 @@ export default function App() {
           {roomListOpen && currentPlan && (
             <FloatingPanel title="Danh sách phòng" onClose={() => setRoomListOpen(false)} width={360}>
               <RoomList plan={currentPlan} />
+            </FloatingPanel>
+          )}
+
+          {selectedFurnitureItem && viewMode === '3d' && (
+            <FloatingPanel
+              title="Sửa nội thất đã chọn"
+              onClose={() => setSelectedFurnitureId(null)}
+              width={340}
+            >
+              <FurnitureEditPanel item={selectedFurnitureItem} onClose={() => setSelectedFurnitureId(null)} />
             </FloatingPanel>
           )}
         </div>
