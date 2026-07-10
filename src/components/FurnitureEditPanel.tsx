@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { useDesignStore } from '../store/useDesignStore';
 import type { FurnitureItem } from '../shared/types';
+import ImageLibraryPicker from './ImageLibraryPicker';
+import Model3DGenerator from './Model3DGenerator';
 
 const FURNITURE_LABELS: Record<string, string> = {
   bed_double: 'Giường đôi',
@@ -28,21 +30,7 @@ const FURNITURE_LABELS: Record<string, string> = {
 export default function FurnitureEditPanel({ item, onClose }: { item: FurnitureItem; onClose: () => void }) {
   const updateFurnitureItem = useDesignStore((s) => s.updateFurnitureItem);
   const removeFurnitureItem = useDesignStore((s) => s.removeFurnitureItem);
-  const [isPickingTexture, setIsPickingTexture] = useState(false);
-  const [pickError, setPickError] = useState<string | null>(null);
-
-  async function handlePickTexture() {
-    setPickError(null);
-    setIsPickingTexture(true);
-    try {
-      const result = await window.api.selectImageFile();
-      if (result) await updateFurnitureItem(item.id, { customTextureDataUrl: result.dataUrl });
-    } catch (err) {
-      setPickError(err instanceof Error ? err.message : 'Không thể đọc ảnh đã chọn.');
-    } finally {
-      setIsPickingTexture(false);
-    }
-  }
+  const [showPicker, setShowPicker] = useState(false);
 
   function handleDelete() {
     const label = FURNITURE_LABELS[item.type] ?? item.type;
@@ -54,8 +42,6 @@ export default function FurnitureEditPanel({ item, onClose }: { item: FurnitureI
 
   return (
     <div className="furniture-edit">
-      {pickError && <div className="hint-warning">{pickError}</div>}
-
       <div className="furniture-edit-title">{FURNITURE_LABELS[item.type] ?? item.type}</div>
 
       <div className="furniture-edit-row">
@@ -108,10 +94,10 @@ export default function FurnitureEditPanel({ item, onClose }: { item: FurnitureI
       </div>
 
       <label>
-        Ảnh vật liệu (quét từ ngoài)
+        Ảnh vật liệu
         <div className="texture-row">
-          <button type="button" className="btn-secondary btn-texture-pick" onClick={handlePickTexture} disabled={isPickingTexture}>
-            📷 {isPickingTexture ? 'Đang mở...' : item.customTextureDataUrl ? 'Đổi ảnh khác' : 'Quét ảnh...'}
+          <button type="button" className="btn-secondary btn-texture-pick" onClick={() => setShowPicker(true)}>
+            🖼️ {item.customTextureDataUrl ? 'Đổi ảnh khác' : 'Chọn ảnh...'}
           </button>
           {item.customTextureDataUrl && (
             <>
@@ -127,10 +113,19 @@ export default function FurnitureEditPanel({ item, onClose }: { item: FurnitureI
         </div>
       </label>
 
+      <Model3DGenerator itemId={item.id} hasModel={!!item.customModelDataUrl} />
+
       <div className="furniture-edit-actions">
         <button type="button" className="btn-danger" onClick={handleDelete}>🗑 Xoá món đồ</button>
         <button type="button" className="btn-secondary" onClick={onClose}>Xong</button>
       </div>
+
+      {showPicker && (
+        <ImageLibraryPicker
+          onPick={(dataUrl) => updateFurnitureItem(item.id, { customTextureDataUrl: dataUrl })}
+          onClose={() => setShowPicker(false)}
+        />
+      )}
     </div>
   );
 }

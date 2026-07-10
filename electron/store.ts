@@ -1,13 +1,15 @@
 import { app, safeStorage } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { withDefaultMaterials } from '../src/shared/materials';
 import { generateFurniture } from '../src/shared/furnitureLayout';
-import type { FloorPlan, FloorPlanSummary } from '../src/shared/types';
+import type { FloorPlan, FloorPlanSummary, LibraryImageEntry, LibraryModelEntry } from '../src/shared/types';
 
 interface Settings {
   apiKeyEncrypted?: string; // base64
   model?: string;
+  hyper3dApiKeyEncrypted?: string; // base64
 }
 
 const DEFAULT_MODEL = 'openai/gpt-oss-120b';
@@ -74,6 +76,43 @@ export function getModel(): string {
   return readSettings().model || DEFAULT_MODEL;
 }
 
+// ---------- Hyper3D Rodin API key (dựng model 3D từ ảnh) ----------
+
+function encryptForStorage(value: string): string {
+  if (safeStorage.isEncryptionAvailable()) {
+    return safeStorage.encryptString(value).toString('base64');
+  }
+  return Buffer.from(value, 'utf-8').toString('base64');
+}
+
+function decryptFromStorage(encrypted: string): string | null {
+  try {
+    const buf = Buffer.from(encrypted, 'base64');
+    if (safeStorage.isEncryptionAvailable()) {
+      return safeStorage.decryptString(buf);
+    }
+    return buf.toString('utf-8');
+  } catch {
+    return null;
+  }
+}
+
+export function saveHyper3dApiKey(apiKey: string) {
+  const settings = readSettings();
+  if (!apiKey) {
+    delete settings.hyper3dApiKeyEncrypted;
+  } else {
+    settings.hyper3dApiKeyEncrypted = encryptForStorage(apiKey);
+  }
+  writeSettings(settings);
+}
+
+export function getHyper3dApiKey(): string | null {
+  const settings = readSettings();
+  if (!settings.hyper3dApiKeyEncrypted) return null;
+  return decryptFromStorage(settings.hyper3dApiKeyEncrypted);
+}
+
 // ---------- Lịch sử thiết kế ----------
 
 export function saveDesign(plan: FloorPlan) {
@@ -113,4 +152,93 @@ export function listDesigns(): FloorPlanSummary[] {
     };
   });
   return items.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+}
+
+// ---------- Thư viện ảnh vật liệu / nội thất đã từng chọn (dùng lại không cần chọn lại từ máy) ----------
+
+function libraryDir() {
+  const dir = path.join(app.getPath('userData'), 'asset-library');
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+function libraryIndexFile() {
+  return path.join(libraryDir(), 'images-index.json');
+}
+
+function readLibraryIndex(): LibraryImageEntry[] {
+  try {
+    const raw = fs.readFileSync(libraryIndexFile(), 'utf-8');
+    return JSON.parse(raw);
+  } catch {
+    return [];
+  }
+}
+
+function writeLibraryIndex(entries: LibraryImageEntry[]) {
+  fs.writeFileSync(libraryIndexFile(), JSON.stringify(entries, null, 2), 'utf-8');
+}
+
+export function listLibraryImages(): LibraryImageEntry[] {
+  return readLibraryIndex().sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+}
+
+/** Lưu 1 ảnh vào thư viện; nếu đã có ảnh giống hệt (cùng nội dung) thì trả về entry cũ, không lưu trùng */
+export function addLibraryImage(dataUrl: string, fileName: string): LibraryImageEntry {
+  const entries = readLibraryIndex();
+  const base64Payload = dataUrl.split(',')[1] ?? dataUrl;
+  const id = crypto.createHash('sha1').update(base64Payload).digest('hex');
+  const existing = entries.find((e) => e.id === id);
+  if (existing) return existing;
+
+  const entry: LibraryImageEntry = { id, fileName, dataUrl, createdAt: new Date().toISOString() };
+  entries.push(entry);
+  writeLibraryIndex(entries);
+  return entry;
+}
+
+export function removeLibraryImage(id: string): void {
+  const entries = readLibraryIndex().filter((e) => e.id !== id);
+  writeLibraryIndex(entries);
+}
+
+// ---------- Thư viện model 3D (.glb) đã từng được AI dựng từ ảnh (dùng lại không cần gọi API tạo mới) ----------
+
+function modelLibraryIndexFile() {
+  return path.join(libraryDir(), 'models-index.json');
+}
+
+function readModelLibraryIndex(): LibraryModelEntry[] {
+  try {
+    const raw = fs.readFileSync(modelLibraryIndexFile(), 'utf-8');
+    return JSON.parse(raw);
+  } catch {
+    return [];
+  }
+}
+
+function writeModelLibraryIndex(entries: LibraryModelEntry[]) {
+  fs.writeFileSync(modelLibraryIndexFile(), JSON.stringify(entries, null, 2), 'utf-8');
+}
+
+export function listLibraryModels(): LibraryModelEntry[] {
+  return readModelLibraryIndex().sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+}
+
+export function addLibraryModel(name: string, dataUrl: string): LibraryModelEntry {
+  const entries = readModelLibraryIndex();
+  const base64Payload = dataUrl.split(',')[1] ?? dataUrl;
+  const id = crypto.createHash('sha1').update(base64Payload).digest('hex');
+  const existing = entries.find((e) => e.id === id);
+  if (existing) return existing;
+
+  const entry: LibraryModelEntry = { id, name, dataUrl, createdAt: new Date().toISOString() };
+  entries.push(entry);
+  writeModelLibraryIndex(entries);
+  return entry;
+}
+
+export function removeLibraryModel(id: string): void {
+  const entries = readModelLibraryIndex().filter((e) => e.id !== id);
+  writeModelLibraryIndex(entries);
 }

@@ -38,7 +38,7 @@ import {
   createHardwareMaterial,
   createGarageDoorMaterial,
 } from '../babylon/materialFactory';
-import { buildFurnitureItem, clearFurnitureMaterialCache } from '../babylon/furnitureFactory';
+import { buildFurnitureItem, clearFurnitureMaterialCache, loadCustomFurnitureModel } from '../babylon/furnitureFactory';
 
 const SEAM_GAP = 0.004;
 const WALL_TRIM = WALL_THICKNESS / 2;
@@ -234,21 +234,42 @@ const HouseView3D = forwardRef<HouseView3DHandle, HouseView3DProps>(function Hou
     }
 
     // --- Nội thất (giường, sofa, tivi, bồn tắm, bể cá, cây cảnh, đèn...) ---
+    // Một số món có model 3D thật (.glb) do AI dựng từ ảnh — việc nạp model này là bất đồng bộ,
+    // nên dùng 1 IIFE async riêng và cờ đánh dấu `cancelled` để tránh thao tác trên scene đã dispose
+    // nếu effect này chạy lại (đổi thiết kế/tầng...) trước khi model kịp tải xong.
+    let cancelledFurnitureLoad = false;
     if (showFurniture) {
-      plan.furniture
-        .filter((item) => visibleFloors.includes(item.floor))
-        .forEach((item) => {
+      (async () => {
+        for (const item of plan.furniture.filter((item) => visibleFloors.includes(item.floor))) {
+          if (cancelledFurnitureLoad) return;
           // Đèn trần treo sát trần nhà; các món còn lại đặt trên mặt sàn
           const baseY = item.type === 'ceiling_light'
             ? floorY(item.floor) + SLAB_THICKNESS + WALL_HEIGHT - 0.08
             : floorY(item.floor) + SLAB_THICKNESS;
-          const node = buildFurnitureItem(scene, item, baseY);
+
+          let node: TransformNode;
+          if (item.customModelDataUrl) {
+            try {
+              node = await loadCustomFurnitureModel(scene, item, baseY);
+            } catch (err) {
+              console.error(`Không thể nạp model 3D tuỳ chỉnh cho món đồ ${item.id}, dùng hình khối mặc định thay thế:`, err);
+              node = buildFurnitureItem(scene, item, baseY);
+            }
+          } else {
+            node = buildFurnitureItem(scene, item, baseY);
+          }
+
+          if (cancelledFurnitureLoad) {
+            node.dispose();
+            return;
+          }
           furnitureRootsRef.current.set(item.id, node);
           node.getChildMeshes().forEach((mesh) => {
             mesh.receiveShadows = true;
             shadowGen.addShadowCaster(mesh);
           });
-        });
+        }
+      })();
     }
 
     // --- Click chọn nội thất trực tiếp trong khung 3D để sửa (POINTERTAP phân biệt với thao tác kéo xoay camera) ---
@@ -276,6 +297,7 @@ const HouseView3D = forwardRef<HouseView3DHandle, HouseView3DProps>(function Hou
       window.removeEventListener('resize', handleResize);
       canvas.removeEventListener('wheel', stopWheelBubbling);
       resizeObserver.disconnect();
+      cancelledFurnitureLoad = true;
       scene.dispose();
       engine.dispose();
       clearFurnitureMaterialCache();

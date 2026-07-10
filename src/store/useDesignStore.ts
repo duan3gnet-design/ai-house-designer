@@ -8,6 +8,7 @@ interface DesignState {
   error: string | null;
   hasApiKey: boolean;
   model: string;
+  hasHyper3dApiKey: boolean;
 
   loadSettings: () => Promise<void>;
   loadHistory: () => Promise<void>;
@@ -27,10 +28,11 @@ export const useDesignStore = create<DesignState>((set, get) => ({
   error: null,
   hasApiKey: false,
   model: 'openai/gpt-oss-120b',
+  hasHyper3dApiKey: false,
 
   loadSettings: async () => {
     const settings = await window.api.getSettings();
-    set({ hasApiKey: settings.hasApiKey, model: settings.model });
+    set({ hasApiKey: settings.hasApiKey, model: settings.model, hasHyper3dApiKey: settings.hasHyper3dApiKey });
   },
 
   loadHistory: async () => {

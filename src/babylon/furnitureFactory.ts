@@ -1,4 +1,5 @@
-import { Color3, MeshBuilder, Scene, StandardMaterial, Texture, TransformNode } from '@babylonjs/core';
+import { Color3, MeshBuilder, Scene, SceneLoader, StandardMaterial, Texture, TransformNode } from '@babylonjs/core';
+import '@babylonjs/loaders/glTF';
 import type { FurnitureItem } from '../shared/types';
 
 const materialCache = new Map<string, StandardMaterial>();
@@ -272,6 +273,57 @@ export function buildFurnitureItem(scene: Scene, item: FurnitureItem, baseY: num
       }
     });
   }
+
+  return root;
+}
+
+/**
+ * Nạp 1 model 3D thật (.glb, dạng data URL) do AI dựng từ ảnh, thay cho việc dựng hình khối
+ * đơn giản ở trên. Model được co giãn cho khớp kích thước width/height/depth của món đồ, và
+ * canh giữa theo trục ngang + đặt đáy nằm trên mặt sàn, trước khi áp vị trí + góc xoay thật.
+ */
+export async function loadCustomFurnitureModel(scene: Scene, item: FurnitureItem, baseY: number): Promise<TransformNode> {
+  const root = new TransformNode(`furniture-${item.id}`, scene);
+  root.metadata = { furnitureId: item.id };
+
+  const result = await SceneLoader.ImportMeshAsync(null, '', item.customModelDataUrl!, scene, undefined, '.glb');
+  result.meshes.forEach((m) => {
+    if (!m.parent) m.parent = root;
+    m.receiveShadows = true;
+  });
+
+  // Đo kích thước gốc của model (lúc root chưa có vị trí/xoay gì) để tính hệ số scale khớp với
+  // kích thước món đồ (width/height/depth) đã khai báo trong thiết kế.
+  const initial = root.getHierarchyBoundingVectors(true);
+  const size = initial.max.subtract(initial.min);
+  root.scaling.set(
+    size.x > 1e-4 ? item.width / size.x : 1,
+    size.y > 1e-4 ? item.height / size.y : 1,
+    size.z > 1e-4 ? item.depth / size.z : 1,
+  );
+
+  // Canh giữa theo trục ngang (X/Z) và đặt đáy model nằm đúng tại gốc (y=0) của root — tất cả
+  // vẫn ở khung toạ độ cục bộ của root (chưa có vị trí/xoay thật), nên chỉ cần bù trừ ngay trên
+  // position của từng mesh con — nhưng đơn giản hơn là bọc thêm 1 TransformNode trung gian.
+  const inner = new TransformNode(`furniture-${item.id}-inner`, scene);
+  result.meshes.forEach((m) => {
+    if (m.parent === root) m.parent = inner;
+  });
+  inner.parent = root;
+
+  const rescaled = root.getHierarchyBoundingVectors(true);
+  const centerX = (rescaled.min.x + rescaled.max.x) / 2;
+  const centerZ = (rescaled.min.z + rescaled.max.z) / 2;
+  // Bù trừ theo đơn vị đã scale của root: vị trí của `inner` nằm trong không gian cục bộ của root
+  // (bị nhân thêm với root.scaling khi tính world), nên chia ngược lại để ra đúng độ dịch mong muốn.
+  inner.position.set(
+    root.scaling.x !== 0 ? -centerX / root.scaling.x : 0,
+    root.scaling.y !== 0 ? -rescaled.min.y / root.scaling.y : 0,
+    root.scaling.z !== 0 ? -centerZ / root.scaling.z : 0,
+  );
+
+  root.position.set(item.x, baseY, item.y);
+  root.rotation.y = (item.rotationDeg * Math.PI) / 180;
 
   return root;
 }

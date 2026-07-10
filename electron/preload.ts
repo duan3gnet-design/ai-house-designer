@@ -1,10 +1,23 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { AppSettings, FloorPlan, FloorPlanRequest, FloorPlanSummary } from '../src/shared/types';
+import type {
+  AppSettings,
+  FloorPlan,
+  FloorPlanRequest,
+  FloorPlanSummary,
+  LibraryImageEntry,
+  LibraryModelEntry,
+} from '../src/shared/types';
+
+export interface Hyper3DProgress {
+  stage: 'submitting' | 'processing' | 'downloading';
+  message: string;
+}
 
 const api = {
   getSettings: (): Promise<AppSettings> => ipcRenderer.invoke('settings:get'),
   setApiKey: (apiKey: string): Promise<boolean> => ipcRenderer.invoke('settings:setApiKey', apiKey),
   setModel: (model: string): Promise<boolean> => ipcRenderer.invoke('settings:setModel', model),
+  setHyper3dApiKey: (apiKey: string): Promise<boolean> => ipcRenderer.invoke('settings:setHyper3dApiKey', apiKey),
 
   generateFloorPlan: (request: FloorPlanRequest): Promise<FloorPlan> =>
     ipcRenderer.invoke('floorplan:generate', request),
@@ -14,9 +27,34 @@ const api = {
   saveDesign: (plan: FloorPlan): Promise<void> => ipcRenderer.invoke('designs:save', plan),
   deleteDesign: (id: string): Promise<void> => ipcRenderer.invoke('designs:delete', id),
 
-  /** Mở hộp thoại chọn ảnh (vật liệu/cửa/nội thất) từ máy, trả về data URL đã đọc sẵn */
-  selectImageFile: (): Promise<{ dataUrl: string; fileName: string } | null> =>
+  /** Mở hộp thoại chọn ảnh (vật liệu/cửa/nội thất) từ máy, trả về data URL đã đọc sẵn (tự động lưu vào thư viện) */
+  selectImageFile: (): Promise<{ dataUrl: string; fileName: string; libraryId: string } | null> =>
     ipcRenderer.invoke('image:select'),
+
+  /** Danh sách ảnh đã từng chọn, dùng lại không cần mở hộp thoại chọn file */
+  listLibraryImages: (): Promise<LibraryImageEntry[]> => ipcRenderer.invoke('library:listImages'),
+  removeLibraryImage: (id: string): Promise<void> => ipcRenderer.invoke('library:removeImage', id),
+
+  /**
+   * Dựng model 3D thật (.glb) từ 1 ảnh bằng Hyper3D Rodin AI. Chạy vài chục giây đến vài phút —
+   * dùng kèm onModel3DProgress để hiển thị tiến độ cho người dùng trong lúc chờ.
+   */
+  generateModelFromImage: (imageDataUrl: string, fileName: string): Promise<LibraryModelEntry> =>
+    ipcRenderer.invoke('model3d:generate', { imageDataUrl, fileName }),
+
+  /** Lắng nghe tiến độ dựng model 3D; trả về hàm hủy đăng ký */
+  onModel3DProgress: (callback: (progress: Hyper3DProgress) => void): (() => void) => {
+    const listener = (_e: unknown, progress: Hyper3DProgress) => callback(progress);
+    ipcRenderer.on('model3d:progress', listener);
+    return () => ipcRenderer.removeListener('model3d:progress', listener);
+  },
+
+  /** Danh sách model 3D đã từng dựng, dùng lại không cần gọi API tạo mới */
+  listLibraryModels: (): Promise<LibraryModelEntry[]> => ipcRenderer.invoke('library:listModels'),
+  removeLibraryModel: (id: string): Promise<void> => ipcRenderer.invoke('library:removeModel', id),
+
+  /** Mở hộp thoại chọn trực tiếp 1 file .glb có sẵn trên máy (không qua AI), tự động lưu vào thư viện model */
+  selectGlbFile: (): Promise<LibraryModelEntry | null> => ipcRenderer.invoke('model3d:selectFile'),
 };
 
 contextBridge.exposeInMainWorld('api', api);

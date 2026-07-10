@@ -86,6 +86,8 @@ export interface FurnitureItem {
   rotationDeg: number;
   /** Ảnh vật liệu/nội thất quét từ ngoài (data URL), nếu có sẽ áp làm texture cho món đồ này */
   customTextureDataUrl?: string;
+  /** Model 3D thật (.glb, dạng data URL) do AI (Hyper3D Rodin) dựng từ 1 ảnh chụp món đồ này; nếu có sẽ thay thế hình khối mặc định */
+  customModelDataUrl?: string;
 }
 
 export interface FloorPlan {
@@ -119,6 +121,27 @@ export interface FloorPlanSummary {
 export interface AppSettings {
   hasApiKey: boolean;
   model: string;
+  /** Đã cấu hình API key của Hyper3D Rodin (dùng để dựng model 3D từ ảnh) hay chưa */
+  hasHyper3dApiKey: boolean;
+}
+
+/** 1 ảnh vật liệu / nội thất đã từng được người dùng chọn, lưu lại để dùng lại không cần chọn lại từ máy */
+export interface LibraryImageEntry {
+  /** Hash nội dung ảnh, dùng để tránh lưu trùng khi người dùng chọn lại cùng 1 ảnh */
+  id: string;
+  fileName: string;
+  dataUrl: string;
+  createdAt: string;
+}
+
+/** 1 model 3D (.glb) đã từng được AI dựng từ 1 ảnh, lưu lại để dùng lại không cần gọi API tạo mới tốn thời gian/credit */
+export interface LibraryModelEntry {
+  id: string;
+  /** Tên gợi nhớ, lấy theo tên file ảnh gốc dùng để dựng model */
+  name: string;
+  /** Data URL dạng "data:model/gltf-binary;base64,..." */
+  dataUrl: string;
+  createdAt: string;
 }
 
 export type { HouseMaterials } from './materials';

@@ -188,7 +188,7 @@ export default function App() {
             <FloatingPanel
               title="Sửa nội thất đã chọn"
               onClose={() => setSelectedFurnitureId(null)}
-              width={340}
+              width={560}
             >
               <FurnitureEditPanel item={selectedFurnitureItem} onClose={() => setSelectedFurnitureId(null)} />
             </FloatingPanel>

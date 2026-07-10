@@ -10,6 +10,7 @@ import {
   WALL_COLOR_PRESETS,
   GLASS_TINT_PRESETS,
 } from '../shared/materials';
+import ImageLibraryPicker from './ImageLibraryPicker';
 
 const FURNITURE_LABELS: Record<string, string> = {
   bed_double: 'Giường đôi',
@@ -41,29 +42,24 @@ type TextureField =
   | 'doorTextureDataUrl'
   | 'windowFrameTextureDataUrl';
 
+// Nơi popup thư viện ảnh sẽ áp dụng kết quả chọn được vào: 1 field vật liệu, hoặc 1 món nội thất theo id
+type PickerTarget = { kind: 'material'; field: TextureField } | { kind: 'furniture'; itemId: string };
+
 export default function MaterialsPanel() {
   const currentPlan = useDesignStore((s) => s.currentPlan);
   const updateMaterials = useDesignStore((s) => s.updateMaterials);
   const updateFurnitureItem = useDesignStore((s) => s.updateFurnitureItem);
-  const [pickingField, setPickingField] = useState<TextureField | null>(null);
-  const [pickingItemId, setPickingItemId] = useState<string | null>(null);
-  const [pickError, setPickError] = useState<string | null>(null);
+  const [pickerTarget, setPickerTarget] = useState<PickerTarget | null>(null);
 
   if (!currentPlan) return null;
   const m = currentPlan.materials;
 
-  async function pickTextureFor(field: TextureField) {
-    setPickError(null);
-    setPickingField(field);
-    try {
-      const result = await window.api.selectImageFile();
-      if (result) {
-        updateMaterials({ [field]: result.dataUrl } as Partial<HouseMaterials>);
-      }
-    } catch (err) {
-      setPickError(err instanceof Error ? err.message : 'Không thể đọc ảnh đã chọn.');
-    } finally {
-      setPickingField(null);
+  function applyPicked(dataUrl: string) {
+    if (!pickerTarget) return;
+    if (pickerTarget.kind === 'material') {
+      updateMaterials({ [pickerTarget.field]: dataUrl } as Partial<HouseMaterials>);
+    } else {
+      updateFurnitureItem(pickerTarget.itemId, { customTextureDataUrl: dataUrl });
     }
   }
 
@@ -71,30 +67,18 @@ export default function MaterialsPanel() {
     updateMaterials({ [field]: undefined } as Partial<HouseMaterials>);
   }
 
-  async function pickTextureForFurniture(itemId: string) {
-    setPickError(null);
-    setPickingItemId(itemId);
-    try {
-      const result = await window.api.selectImageFile();
-      if (result) {
-        await updateFurnitureItem(itemId, { customTextureDataUrl: result.dataUrl });
-      }
-    } catch (err) {
-      setPickError(err instanceof Error ? err.message : 'Không thể đọc ảnh đã chọn.');
-    } finally {
-      setPickingItemId(null);
-    }
-  }
-
   function TextureScanRow({ field, label }: { field: TextureField; label: string }) {
     const value = m[field];
-    const isPicking = pickingField === field;
     return (
       <label>
         {label}
         <div className="texture-row">
-          <button type="button" className="btn-secondary btn-texture-pick" onClick={() => pickTextureFor(field)} disabled={isPicking}>
-            📷 {isPicking ? 'Đang mở...' : value ? 'Đổi ảnh khác' : 'Quét ảnh...'}
+          <button
+            type="button"
+            className="btn-secondary btn-texture-pick"
+            onClick={() => setPickerTarget({ kind: 'material', field })}
+          >
+            🖼️ {value ? 'Đổi ảnh khác' : 'Chọn ảnh...'}
           </button>
           {value && (
             <>
@@ -109,8 +93,6 @@ export default function MaterialsPanel() {
 
   return (
     <div className="materials-grid">
-      {pickError && <div className="hint-warning">{pickError}</div>}
-
       {/* Tường */}
       <div className="materials-group">
         <h4>Tường</h4>
@@ -135,7 +117,7 @@ export default function MaterialsPanel() {
             </div>
           </div>
         </label>
-        <TextureScanRow field="wallTextureDataUrl" label="Ảnh vật liệu tường (quét từ ngoài)" />
+        <TextureScanRow field="wallTextureDataUrl" label="Ảnh vật liệu tường" />
       </div>
 
       {/* Nền nhà */}
@@ -158,7 +140,7 @@ export default function MaterialsPanel() {
           Màu nền
           <input type="color" value={m.floorColor} onChange={(e) => updateMaterials({ floorColor: e.target.value })} />
         </label>
-        <TextureScanRow field="floorTextureDataUrl" label="Ảnh vật liệu nền (quét từ ngoài)" />
+        <TextureScanRow field="floorTextureDataUrl" label="Ảnh vật liệu nền" />
       </div>
 
       {/* Trần nhà */}
@@ -174,7 +156,7 @@ export default function MaterialsPanel() {
           Màu trần
           <input type="color" value={m.ceilingColor} onChange={(e) => updateMaterials({ ceilingColor: e.target.value })} />
         </label>
-        <TextureScanRow field="ceilingTextureDataUrl" label="Ảnh vật liệu trần (quét từ ngoài)" />
+        <TextureScanRow field="ceilingTextureDataUrl" label="Ảnh vật liệu trần" />
       </div>
 
       {/* Cửa ra vào */}
@@ -197,7 +179,7 @@ export default function MaterialsPanel() {
           Màu cửa
           <input type="color" value={m.doorColor} onChange={(e) => updateMaterials({ doorColor: e.target.value })} />
         </label>
-        <TextureScanRow field="doorTextureDataUrl" label="Ảnh vật liệu cửa (quét từ ngoài)" />
+        <TextureScanRow field="doorTextureDataUrl" label="Ảnh vật liệu cửa" />
       </div>
 
       {/* Cửa sổ */}
@@ -224,13 +206,13 @@ export default function MaterialsPanel() {
             </div>
           </div>
         </label>
-        <TextureScanRow field="windowFrameTextureDataUrl" label="Ảnh khung cửa sổ (quét từ ngoài)" />
+        <TextureScanRow field="windowFrameTextureDataUrl" label="Ảnh khung cửa sổ" />
       </div>
 
-      {/* Nội thất — áp ảnh quét cho từng món đồ cụ thể */}
+      {/* Nội thất — áp ảnh cho từng món đồ cụ thể (hoặc bấm chọn trực tiếp trong khung 3D) */}
       {/* {currentPlan.furniture.length > 0 && (
         <div className="materials-group">
-          <h4>Nội thất — ảnh quét theo từng món</h4>
+          <h4>Nội thất — ảnh theo từng món</h4>
           <div className="furniture-texture-list">
             {currentPlan.furniture.map((item) => (
               <div key={item.id} className="furniture-texture-row">
@@ -239,10 +221,9 @@ export default function MaterialsPanel() {
                   <button
                     type="button"
                     className="btn-secondary btn-texture-pick"
-                    disabled={pickingItemId === item.id}
-                    onClick={() => pickTextureForFurniture(item.id)}
+                    onClick={() => setPickerTarget({ kind: 'furniture', itemId: item.id })}
                   >
-                    📷 {pickingItemId === item.id ? 'Đang mở...' : item.customTextureDataUrl ? 'Đổi ảnh khác' : 'Quét ảnh...'}
+                    🖼️ {item.customTextureDataUrl ? 'Đổi ảnh khác' : 'Chọn ảnh...'}
                   </button>
                   {item.customTextureDataUrl && (
                     <>
@@ -263,6 +244,10 @@ export default function MaterialsPanel() {
           </div>
         </div>
       )} */}
+
+      {pickerTarget && (
+        <ImageLibraryPicker onPick={applyPicked} onClose={() => setPickerTarget(null)} />
+      )}
     </div>
   );
 }
