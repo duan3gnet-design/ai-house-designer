@@ -1,23 +1,58 @@
 # AI House Designer
 
-Desktop app (Electron + React + TypeScript) hỗ trợ thiết kế mặt bằng nhà bằng AI, dùng **Groq API**
-cho phần sinh bố cục (layout) từ mô tả yêu cầu.
+Desktop app (Electron + React + TypeScript + Babylon.js) hỗ trợ thiết kế nhà bằng AI: sinh mặt
+bằng từ mô tả (Groq API), xem phối cảnh 3D thời gian thực (Babylon.js), tùy chỉnh vật liệu/nội
+ thất bằng ảnh quét từ ngoài, và dựng model 3D thật (.glb) từ 1 ảnh bằng AI (Hyper3D Rodin).
 
-## Tính năng hiện có (giai đoạn 1)
+## Tính năng hiện có
 
+### Sinh mặt bằng bằng AI
 - Nhập thông tin khu đất, số tầng, số phòng ngủ/vệ sinh, phong cách, hướng nhà, yêu cầu thêm.
-- Gọi Groq API (model mặc định: `openai/gpt-oss-120b`) để sinh mặt bằng dạng JSON có toạ độ từng phòng.
-- Hiển thị mặt bằng dạng sơ đồ 2D (SVG), xem theo từng tầng.
+- Gọi Groq API (model mặc định: `openai/gpt-oss-120b`) để sinh mặt bằng dạng JSON có toạ độ
+  từng phòng, kèm nội thất gợi ý cho từng phòng.
 - Danh sách phòng + diện tích, ghi chú thiết kế từ AI.
 - Lưu lịch sử thiết kế cục bộ trên máy (JSON files trong thư mục userData của Electron).
-- API key được mã hoá bằng Electron `safeStorage`, chỉ lưu trên máy, không đồng bộ đi đâu khác.
 
-## Chưa làm (giai đoạn 2 - dự kiến)
+### Xem 2D / 3D
+- Sơ đồ mặt bằng 2D (SVG), xem theo từng tầng.
+- Phối cảnh 3D thời gian thực bằng Babylon.js: xoay/zoom camera, bật/tắt mái, trần, nội
+  thất, lọc theo từng tầng, chỉnh độ trong suốt tường để xem xuyên qua.
+- Nhà được dựng thủ tục (procedural): tường, sàn, trần, mái, cửa ra vào, cửa sổ (kèm khung/
+  kính), tự động khoét lỗ mở theo vị trí khai báo trong mặt bằng.
 
-- Sinh ảnh phối cảnh (render) từ mặt bằng hoặc ảnh phác thảo — cần chọn thêm provider ảnh
-  (Groq không hỗ trợ text-to-image). Ứng viên: Stability AI, OpenAI images, hoặc Replicate.
-- Chỉnh sửa kéo-thả (drag & drop) từng phòng trực tiếp trên sơ đồ.
-- Export mặt bằng ra PDF/hình ảnh.
+### Nội thất
+- Tự động sắp xếp nội thất phù hợp theo loại phòng (giường, sofa, bàn ăn, tủ bếp, bồn
+  tắm, bể cá, đèn... — dựng bằng hình khối đơn giản, không cần model 3D có sẵn).
+- **Chọn nội thất trực tiếp trong khung 3D**: click vào món đồ để viền sáng và mở panel sửa
+  (vị trí X/Y, góc xoay, kích thước rộng/sâu/cao, xoá món đồ).
+
+### Vật liệu & ảnh quét từ ngoài
+- Tùy chỉnh màu/hoạ tiết tường, nền nhà, trần, cửa ra vào, khung cửa sổ.
+- **Quét ảnh vật liệu thật** từ máy (tường/nền/trần/cửa/khung cửa sổ, hoặc riêng cho từng
+  món nội thất) để áp làm texture thay cho màu/hoạ tiết vẽ sẵn. Ảnh được lưu thẳng vào file
+  thiết kế (data URL) nên tự chứa, không phụ thuộc đường dẫn gốc trên máy.
+- **Thư viện ảnh** đã từng quét — dùng lại không cần mở hộp thoại chọn file lại, có thể xoá
+  ảnh khỏi thư viện.
+
+### Model 3D thật cho nội thất (Hyper3D Rodin AI)
+- **Tạo model 3D thật (.glb) từ 1 ảnh** chụp món đồ thật, dùng Hyper3D Rodin API (miễn phí,
+  có credit dùng thử) — thay thế hình khối mặc định bằng model thật, tự động scale khớp
+  kích thước món đồ.
+- **Tải trực tiếp file .glb có sẵn** từ máy, không cần qua AI.
+- **Màn hình quản lý model 3D**: xem trước model bằng khung 3D riêng (xoay/zoom để xem chính
+  xác trước khi chọn), xoá model khỏi thư viện, chọn 1 model để áp cho món đồ đang sửa.
+- **Thư viện model** dùng chung cho mọi thiết kế — dựng 1 lần, dùng lại nhiều lần không tốn
+  thêm credit.
+
+### Khác
+- API key (Groq, Hyper3D Rodin) được mã hoá bằng Electron `safeStorage`, chỉ lưu trên máy,
+  không đồng bộ đi đâu khác.
+
+## Chưa làm (dự kiến)
+
+- Xuất mặt bằng/phối cảnh ra PDF hoặc ảnh.
+- Chỉnh sửa kéo-thả (drag & drop) từng phòng trực tiếp trên sơ đồ 2D.
+- Sinh thêm nhiều góc ảnh phi ảnh (render) từ phối cảnh 3D.
 
 ## Cài đặt
 
@@ -31,8 +66,13 @@ npm install
 npm run dev
 ```
 
-Lần đầu chạy, app sẽ tự mở modal "Cài đặt" — nhập Groq API key (lấy miễn phí tại
-https://console.groq.com/keys) rồi bấm Lưu cài đặt.
+Lần đầu chạy, app sẽ tự mở modal "Cài đặt" — nhập:
+- **Groq API key** (miễn phí tại https://console.groq.com/keys) — dùng để sinh mặt bằng.
+- **Hyper3D Rodin API key** (miễn phí, có credit dùng thử tại https://hyper3d.ai) — dùng để
+  dựng model 3D thật từ ảnh (không bắt buộc nếu chỉ dùng hình khối mặc định hoặc tự tải
+  file .glb có sẵn).
+
+Rồi bấm Lưu cài đặt.
 
 ## Build bản cài đặt Windows
 
@@ -45,21 +85,46 @@ File cài đặt (.exe) sẽ nằm trong thư mục `release/`.
 ## Cấu trúc thư mục
 
 ```
-electron/            # Main process Electron (Node.js)
-  main.ts             # Tạo cửa sổ, đăng ký IPC handlers
-  preload.ts           # contextBridge expose window.api cho renderer
-  groqClient.ts        # Gọi Groq API, chuẩn hoá kết quả JSON
-  store.ts             # Lưu API key (mã hoá), model, lịch sử thiết kế (file JSON)
+electron/                  # Main process Electron (Node.js)
+  main.ts                   # Tạo cửa sổ, đăng ký IPC handlers
+  preload.ts                 # contextBridge expose window.api cho renderer
+  groqClient.ts               # Gọi Groq API, chuẩn hoá kết quả JSON (sinh mặt bằng)
+  hyper3dClient.ts             # Gọi Hyper3D Rodin API (ảnh -> model 3D .glb), polling job status
+  store.ts                    # Lưu API key (mã hoá), model, lịch sử thiết kế, thư viện ảnh/model
 
 src/
-  shared/types.ts       # Kiểu dữ liệu dùng chung main <-> renderer
-  shared/promptBuilder.ts # Prompt hệ thống + prompt người dùng gửi Groq
-  components/           # React components (form, sơ đồ, danh sách phòng, cài đặt, sidebar)
-  store/useDesignStore.ts # Zustand store cho renderer
+  shared/
+    types.ts                  # Kiểu dữ liệu dùng chung main <-> renderer
+    materials.ts               # Danh sách vật liệu/hoạ tiết tường, nền, trần, cửa...
+    houseGeometry.ts            # Tính toán hình học tường/sàn/lỗ mở từ mặt bằng
+    furnitureLayout.ts           # Tự động sắp xếp nội thất theo loại phòng
+    layoutEngine.ts               # Tạo bố cục mặt bằng
+    promptBuilder.ts               # Prompt hệ thống + prompt người dùng gửi Groq
+
+  babylon/
+    materialFactory.ts            # Tạo material Babylon cho tường/nền/trần/cửa (bao gồm texture quét)
+    furnitureFactory.ts            # Dựng nội thất bằng hình khối + nạp model .glb tùy chỉnh
+
+  components/
+    DesignForm.tsx                 # Form nhập yêu cầu thiết kế
+    FloorPlanCanvas.tsx             # Sơ đồ mặt bằng 2D (SVG)
+    HouseView3D.tsx                  # Khung nhìn 3D Babylon.js (tường, mái, nội thất, click chọn)
+    View3DConfigPanel.tsx            # Bật/tắt mái/trần/nội thất, lọc tầng, độ trong suốt tường
+    MaterialsPanel.tsx                # Chọn màu/hoạ tiết + quét ảnh vật liệu
+    FurnitureEditPanel.tsx             # Sửa nội thất được chọn từ khung 3D
+    Model3DGenerator.tsx                # Nút "Chọn model" + xoá model đang áp, trong panel sửa nội thất
+    Model3DLibraryModal.tsx              # Màn hình quản lý model 3D (tạo/tải/xem trước/xoá/chọn)
+    Model3DPreviewCanvas.tsx              # Khung Babylon riêng để xem trước 1 model .glb
+    ImageLibraryPicker.tsx                 # Modal chọn ảnh: quét mới hoặc chọn lại từ thư viện
+    RoomList.tsx, HistoryList.tsx           # Danh sách phòng, lịch sử thiết kế
+    Sidebar.tsx, FloatingPanel.tsx           # Khung sườn, panel nổi dùng chung
+    SettingsModal.tsx                        # Nhập API key (Groq, Hyper3D Rodin), chọn model AI
+
+  store/useDesignStore.ts    # Zustand store cho renderer
   App.tsx, main.tsx, index.css
 ```
 
-## Model Groq khuyên dùng
+## Model Groq khuyên dùng (sinh mặt bằng)
 
 | Model | Ghi chú |
 |---|---|
@@ -69,3 +134,13 @@ src/
 | `qwen/qwen3-32b` | Thay thế |
 
 Có thể đổi model trong mục Cài đặt của app.
+
+## Hyper3D Rodin (tạo model 3D từ ảnh)
+
+- Lấy API key miễn phí tại https://hyper3d.ai (đăng ký tài khoản → mục API Keys).
+- Gửi 1 ảnh chụp món đồ thật (ánh sáng rõ, nền đơn giản) cho kết quả tốt nhất.
+- Thời gian xử lý: thường 30 giây – vài phút, app tự báo tiến độ trong lúc chờ.
+- Model dựng ra được lưu vào thư viện chung, dùng lại cho món đồ khác không tốn thêm credit.
+- Nếu không muốn dùng AI, có thể tự tải file `.glb` có sẵn (từ Meshroom, Sketchfab, Blender...)
+  thông qua nút "Tải file .glb có sẵn..." trong màn hình quản lý model 3D.
+
