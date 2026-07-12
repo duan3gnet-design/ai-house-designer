@@ -27,6 +27,9 @@ export default function Model3DPreviewCanvas({ dataUrl }: { dataUrl: string }) {
     const engine = new Engine(canvas, true, { preserveDrawingBuffer: true });
     const scene = new Scene(engine);
     scene.clearColor = new Color4(0.95, 0.95, 0.97, 1);
+    // Vật liệu PBR (chuẩn glTF) cần environment texture để hiển thị đúng màu, nếu không sẽ
+    // bị tối/xám như mất màu so với ảnh gốc.
+    scene.createDefaultEnvironment({ createSkybox: false, createGround: false });
 
     const camera = new ArcRotateCamera('previewCam', -Math.PI / 3, Math.PI / 2.6, 3, Vector3.Zero(), scene);
     camera.attachControl(canvas, true);

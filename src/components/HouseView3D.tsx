@@ -18,7 +18,7 @@ import {
   type Node,
   type AbstractMesh,
 } from '@babylonjs/core';
-import type { FloorPlan } from '../shared/types';
+import type { FloorPlan, FurnitureItem } from '../shared/types';
 import {
   buildHouseGeometry,
   WALL_THICKNESS,
@@ -66,14 +66,33 @@ interface HouseView3DProps {
   onSelectFurniture: (id: string | null) => void;
 }
 
+/** Tính danh sách tầng hiện đang hiển thị + hàm quy đổi tầng -> toạ độ Y, dùng chung cho cả 2 effect */
+function computeFloorLayout(allFloors: number[], floorFilter: FloorFilter) {
+  const visibleFloors = floorFilter === 'all' ? allFloors : [floorFilter];
+  const isolating = floorFilter !== 'all';
+  const floorY = (floor: number) => (isolating ? 0 : (floor - 1) * FLOOR_STEP);
+  return { visibleFloors, isolating, floorY };
+}
+
 const HouseView3D = forwardRef<HouseView3DHandle, HouseView3DProps>(function HouseView3D(
   { plan, floorFilter, showRoof, showCeiling, showFurniture, wallOpacity, selectedFurnitureId, onSelectFurniture },
   ref,
 ) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const cameraRef = useRef<ArcRotateCamera | null>(null);
+  const sceneRef = useRef<Scene | null>(null);
+  const shadowGenRef = useRef<ShadowGenerator | null>(null);
   const highlightLayerRef = useRef<HighlightLayer | null>(null);
   const furnitureRootsRef = useRef<Map<string, TransformNode>>(new Map());
+  // Ghi nhớ chính xác object FurnitureItem đã được dùng để dựng mỗi node hiện có, để lần
+  // sau chỉ cần so sánh tham chiếu: nếu 1 món đồ không đổi (store giữ nguyên tham chiếu object
+  // cho các món không bị sửa), giữ nguyên node 3D của nó thay vì xóa dựng lại toàn bộ danh sách.
+  const builtFurnitureItemRef = useRef<Map<string, FurnitureItem>>(new Map());
+  // Giữ lại góc nhìn camera hiện tại giữa các lần scene bị dựng lại (ví dụ khi đổi vật liệu, bật/tắt
+  // mái/trần, lọc tầng...) thay vì luôn reset về góc mặc định. Chỉ reset khi thật sự chuyển sang
+  // 1 thiết kế khác (plan.id thay đổi).
+  const cameraStateRef = useRef<{ alpha: number; beta: number; radius: number; targetX: number; targetY: number; targetZ: number } | null>(null);
+  const prevPlanIdRef = useRef<string | null>(null);
 
   const allFloors = useMemo(
     () => Array.from(new Set(plan.rooms.map((r) => r.floor))).sort((a, b) => a - b),
@@ -95,6 +114,12 @@ const HouseView3D = forwardRef<HouseView3DHandle, HouseView3DProps>(function Hou
     },
   }), []);
 
+  // ---------------------------------------------------------------------------------------------
+  // Effect 1 (nặng): dựng kiến trúc — tường, sàn, trần, mái, vật liệu, ánh sáng, camera.
+  // CHỦ Ý không phụ thuộc vào `plan.furniture` hay cả object `plan` — chỉ phụ thuộc những phần thật
+  // sự ảnh hưởng tới kiến trúc, để sửa nội thất (vị trí/kích thước/texture/model...) không làm
+  // toàn bộ ngôi nhà bị dựng lại từ đầu (tốn hiệu năng + camera/ánh sáng giật hình).
+  // ---------------------------------------------------------------------------------------------
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -102,6 +127,14 @@ const HouseView3D = forwardRef<HouseView3DHandle, HouseView3DProps>(function Hou
     const engine = new Engine(canvas, true, { preserveDrawingBuffer: true, stencil: true });
     const scene = new Scene(engine);
     scene.clearColor = new Color4(0.75, 0.86, 0.96, 1);
+    sceneRef.current = scene;
+
+    // Nhiều nội thất GLB (Hyper3D Rodin, Blender, Sketchfab...) dùng vật liệu PBR theo chuẩn glTF,
+    // cần có environment texture để tính phản xạ/ánh sáng môi trường — nếu thiếu, vật liệu PBR
+    // (đặc biệt phần metallic) sẽ bị tối/xám, nhìn như mất màu so với ảnh gốc. Chỉ tạo
+    // environment để chiếu sáng, không thêm skybox/ground để không đụng tới hình ảnh sân/trời
+    // đã tự dựng bên dưới.
+    scene.createDefaultEnvironment({ createSkybox: false, createGround: false });
 
     const highlightLayer = new HighlightLayer('furnitureHighlight', scene);
     highlightLayerRef.current = highlightLayer;
@@ -109,22 +142,25 @@ const HouseView3D = forwardRef<HouseView3DHandle, HouseView3DProps>(function Hou
 
     const geometry = buildHouseGeometry(plan);
     const topFloor = allFloors[allFloors.length - 1];
-    const visibleFloors = floorFilter === 'all' ? allFloors : [floorFilter];
-    const isolating = floorFilter !== 'all';
-
-    const floorY = (floor: number) => (isolating ? 0 : (floor - 1) * FLOOR_STEP);
-    const numVisibleLevels = isolating ? 1 : allFloors.length;
+    const { visibleFloors, floorY } = computeFloorLayout(allFloors, floorFilter);
+    const numVisibleLevels = floorFilter === 'all' ? allFloors.length : 1;
     const totalHeight = numVisibleLevels * FLOOR_STEP;
     const centerX = plan.landWidth / 2;
     const centerZ = plan.landLength / 2;
 
     // --- Camera ---
+    // Giữ nguyên góc nhìn hiện tại nếu đang xem cùng 1 thiết kế, chỉ dùng góc mặc định khi mở
+    // 1 thiết kế khác (hoặc lần đầu mở).
+    const isSamePlan = prevPlanIdRef.current === plan.id;
+    prevPlanIdRef.current = plan.id;
+    const savedCam = isSamePlan ? cameraStateRef.current : null;
+
     const camera = new ArcRotateCamera(
       'camera',
-      -Math.PI / 3.2,
-      Math.PI / 3,
-      Math.max(plan.landWidth, plan.landLength, totalHeight) * 1.9,
-      new Vector3(centerX, totalHeight / 2, centerZ),
+      savedCam?.alpha ?? -Math.PI / 3.2,
+      savedCam?.beta ?? Math.PI / 3,
+      savedCam?.radius ?? Math.max(plan.landWidth, plan.landLength, totalHeight) * 1.9,
+      savedCam ? new Vector3(savedCam.targetX, savedCam.targetY, savedCam.targetZ) : new Vector3(centerX, totalHeight / 2, centerZ),
       scene,
     );
     camera.attachControl(true, true);
@@ -149,6 +185,7 @@ const HouseView3D = forwardRef<HouseView3DHandle, HouseView3DProps>(function Hou
     shadowGen.normalBias = 0.02;
     shadowGen.useBlurExponentialShadowMap = true;
     shadowGen.blurKernel = 16;
+    shadowGenRef.current = shadowGen;
 
     // --- Vật liệu theo lựa chọn của người dùng (plan.materials) ---
     const wallMat = createWallMaterial(scene, plan.materials);
@@ -233,45 +270,6 @@ const HouseView3D = forwardRef<HouseView3DHandle, HouseView3DProps>(function Hou
       shadowGen.addShadowCaster(roof);
     }
 
-    // --- Nội thất (giường, sofa, tivi, bồn tắm, bể cá, cây cảnh, đèn...) ---
-    // Một số món có model 3D thật (.glb) do AI dựng từ ảnh — việc nạp model này là bất đồng bộ,
-    // nên dùng 1 IIFE async riêng và cờ đánh dấu `cancelled` để tránh thao tác trên scene đã dispose
-    // nếu effect này chạy lại (đổi thiết kế/tầng...) trước khi model kịp tải xong.
-    let cancelledFurnitureLoad = false;
-    if (showFurniture) {
-      (async () => {
-        for (const item of plan.furniture.filter((item) => visibleFloors.includes(item.floor))) {
-          if (cancelledFurnitureLoad) return;
-          // Đèn trần treo sát trần nhà; các món còn lại đặt trên mặt sàn
-          const baseY = item.type === 'ceiling_light'
-            ? floorY(item.floor) + SLAB_THICKNESS + WALL_HEIGHT - 0.08
-            : floorY(item.floor) + SLAB_THICKNESS;
-
-          let node: TransformNode;
-          if (item.customModelDataUrl) {
-            try {
-              node = await loadCustomFurnitureModel(scene, item, baseY);
-            } catch (err) {
-              console.error(`Không thể nạp model 3D tuỳ chỉnh cho món đồ ${item.id}, dùng hình khối mặc định thay thế:`, err);
-              node = buildFurnitureItem(scene, item, baseY);
-            }
-          } else {
-            node = buildFurnitureItem(scene, item, baseY);
-          }
-
-          if (cancelledFurnitureLoad) {
-            node.dispose();
-            return;
-          }
-          furnitureRootsRef.current.set(item.id, node);
-          node.getChildMeshes().forEach((mesh) => {
-            mesh.receiveShadows = true;
-            shadowGen.addShadowCaster(mesh);
-          });
-        }
-      })();
-    }
-
     // --- Click chọn nội thất trực tiếp trong khung 3D để sửa (POINTERTAP phân biệt với thao tác kéo xoay camera) ---
     scene.onPointerObservable.add((pointerInfo) => {
       if (pointerInfo.type !== PointerEventTypes.POINTERTAP) return;
@@ -297,18 +295,105 @@ const HouseView3D = forwardRef<HouseView3DHandle, HouseView3DProps>(function Hou
       window.removeEventListener('resize', handleResize);
       canvas.removeEventListener('wheel', stopWheelBubbling);
       resizeObserver.disconnect();
-      cancelledFurnitureLoad = true;
+      // Lưu lại góc nhìn camera hiện tại trước khi dispose, để lần build tiếp theo (cùng thiết kế)
+      // có thể khôi phục lại đúng như cũ thay vì nhảy về góc mặc định.
+      cameraStateRef.current = {
+        alpha: camera.alpha,
+        beta: camera.beta,
+        radius: camera.radius,
+        targetX: camera.target.x,
+        targetY: camera.target.y,
+        targetZ: camera.target.z,
+      };
       scene.dispose();
       engine.dispose();
       clearFurnitureMaterialCache();
       cameraRef.current = null;
+      sceneRef.current = null;
+      shadowGenRef.current = null;
       highlightLayerRef.current = null;
       furnitureRootsRef.current = new Map();
+      builtFurnitureItemRef.current = new Map();
     };
-  }, [plan, allFloors, floorFilter, showRoof, showCeiling, showFurniture, wallOpacity]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [plan.id, plan.landWidth, plan.landLength, plan.floors, plan.rooms, plan.materials, allFloors, floorFilter, showRoof, showCeiling, wallOpacity]);
 
-  // Áp viền sáng cho món nội thất đang được chọn — tách riêng khỏi effect dựng scene phía trên để đổi
-  // lựa chọn không làm build lại toàn bộ mô hình 3D (vẫn nằm trên scene/camera hiện có).
+  // ---------------------------------------------------------------------------------------------
+  // Effect 2 (nhẹ): dựng riêng nội thất — chạy trên cùng 1 scene/camera đã có sẵn từ Effect 1.
+  // Chỉ xóa + dựng lại đúng những món đồ THẬT SỰ thay đổi (so sánh tham chiếu object) — store
+  // giữ nguyên tham chiếu cho các món không bị sửa, nên các món đó giữ nguyên node hiện có,
+  // không bị xóa dựng lại mỗi khi chỉ 1 món đồ khác thay đổi.
+  // ---------------------------------------------------------------------------------------------
+  useEffect(() => {
+    const scene = sceneRef.current;
+    const shadowGen = shadowGenRef.current;
+    if (!scene || !shadowGen) return;
+
+    let cancelled = false;
+
+    (async () => {
+      const { visibleFloors, floorY } = computeFloorLayout(allFloors, floorFilter);
+      const visibleItems = showFurniture ? plan.furniture.filter((i) => visibleFloors.includes(i.floor)) : [];
+      const visibleIds = new Set(visibleItems.map((i) => i.id));
+
+      // Xóa những món không còn hiển thị (bị xoá khỏi thiết kế, đổi tầng lọc, hoặc tắt hiện nội thất)
+      for (const [id, node] of furnitureRootsRef.current) {
+        if (!visibleIds.has(id)) {
+          node.dispose();
+          furnitureRootsRef.current.delete(id);
+          builtFurnitureItemRef.current.delete(id);
+        }
+      }
+
+      for (const item of visibleItems) {
+        if (cancelled) return;
+
+        // Món đồ không đổi gì (cùng tham chiếu object) và vẫn còn node — giữ nguyên, không đụng tới
+        if (builtFurnitureItemRef.current.get(item.id) === item && furnitureRootsRef.current.has(item.id)) {
+          continue;
+        }
+
+        // Món này mới xuất hiện hoặc vừa bị sửa — xóa node cũ (nếu có) rồi dựng lại riêng món này
+        furnitureRootsRef.current.get(item.id)?.dispose();
+
+        // Đèn trần treo sát trần nhà; các món còn lại đặt trên mặt sàn
+        const baseY = item.type === 'ceiling_light'
+          ? floorY(item.floor) + SLAB_THICKNESS + WALL_HEIGHT - 0.08
+          : floorY(item.floor) + SLAB_THICKNESS;
+
+        let node: TransformNode;
+        if (item.customModelDataUrl) {
+          try {
+            node = await loadCustomFurnitureModel(scene, item, baseY);
+          } catch (err) {
+            console.error(`Không thể nạp model 3D tuỳ chỉnh cho món đồ ${item.id}, dùng hình khối mặc định thay thế:`, err);
+            node = buildFurnitureItem(scene, item, baseY);
+          }
+        } else {
+          node = buildFurnitureItem(scene, item, baseY);
+        }
+
+        if (cancelled) {
+          node.dispose();
+          return;
+        }
+        furnitureRootsRef.current.set(item.id, node);
+        builtFurnitureItemRef.current.set(item.id, item);
+        node.getChildMeshes().forEach((mesh) => {
+          mesh.receiveShadows = true;
+          shadowGen.addShadowCaster(mesh);
+        });
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [plan.furniture, showFurniture, floorFilter, allFloors, plan.id]);
+
+  // Áp viền sáng cho món nội thất đang được chọn — tách riêng để đổi lựa chọn không làm build lại
+  // scene hay nội thất, chỉ thêm/bỏ hiệu ứng viền sáng trên các mesh đã có sẵn.
   useEffect(() => {
     const highlightLayer = highlightLayerRef.current;
     if (!highlightLayer) return;
@@ -319,7 +404,7 @@ const HouseView3D = forwardRef<HouseView3DHandle, HouseView3DProps>(function Hou
     root.getChildMeshes().forEach((mesh) => {
       if (mesh instanceof Mesh) highlightLayer.addMesh(mesh, Color3.FromHexString('#facc15'));
     });
-  }, [plan, selectedFurnitureId]);
+  }, [plan.furniture, selectedFurnitureId]);
 
   return <canvas ref={canvasRef} className="house-3d-canvas" />;
 });
@@ -400,22 +485,6 @@ function buildWallSegment(
   }
 
   const opening = seg.opening;
-
-  // --- Chân tường (skirting) + phào trần (crown) — chạy dọc phần tường KHÔNG có lỗ mở.
-  // Dùng đúng WALL_THICKNESS (không nhô thêm ra ngoài) để khớp với phép cắt góc (trim) của tường,
-  // tránh chồng thể tích giữa 2 đoạn vuông góc ở góc phòng (nguyên nhân gây z-fighting/nhấp nháy).
-  // const trimRanges: [number, number][] = opening
-  //   ? [[usableStart, clamp(opening.offset, usableStart, usableEnd)], [clamp(opening.offset + opening.width, usableStart, usableEnd), usableEnd]]
-  //   : [[usableStart, usableEnd]];
-
-  // trimRanges.forEach(([s, e], idx) => {
-  //   const skirt = boxAlong(s, e, 0, SKIRTING_HEIGHT, `wall-${seg.id}-skirt-${idx}`, mats.frameMat);
-  //   const crown = boxAlong(s, e, WALL_HEIGHT - CROWN_HEIGHT, WALL_HEIGHT, `wall-${seg.id}-crown-${idx}`, mats.frameMat);
-  //   if (mats.castShadow) {
-  //     if (skirt) mats.shadowGen.addShadowCaster(skirt);
-  //     if (crown) mats.shadowGen.addShadowCaster(crown);
-  //   }
-  // });
 
   if (!opening) {
     const wall = boxAlong(usableStart, usableEnd, SKIRTING_HEIGHT, WALL_HEIGHT - CROWN_HEIGHT, `wall-${seg.id}`, mats.wallMat);
