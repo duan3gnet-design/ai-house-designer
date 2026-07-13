@@ -472,8 +472,17 @@ const HouseView3D = forwardRef<HouseView3DHandle, HouseView3DProps>(function Hou
       scene,
     );
     walkCamera.minZ = 0.05;
-    walkCamera.speed = 0.11;
-    walkCamera.angularSensibility = 4200;
+    // Tốc độ đi bộ vừa phải — nhanh quá dễ gây cảm giác “lướt” không tự nhiên, góp phần chóng mặt
+    walkCamera.speed = 1;
+    // Độ nhạy chuột thấp hơn mặc định (số càng cao càng ít nhạy) để tránh xoay quá nhanh/giật
+    walkCamera.angularSensibility = 2000;
+    // Tắt quán tính xoay/di chuyển — camera phản hồi đúng ngay theo thao tác, không “trôi” tiếp
+    // sau khi ngừng di chuột/nhả phím. Camera “trôi” không khớp với thao tác tay là nguyên nhân
+    // phổ biến gây chóng mặt/say khi dùng camera góc nhìn người thứ nhất trên trình duyệt.
+    walkCamera.inertia = 0;
+    // Mở rộng góc nhìn (FOV) gần với tầm nhìn tự nhiên hơn so với mặc định (khá hẹp), giảm
+    // cảm giác “ống nhòm” khi di chuyển — cũng giúp giảm chóng mặt.
+    walkCamera.fov = 1.05;
     // Bao va chạm dạng con nhộng quanh camera: bán kính ~0.28m, cao bằng chiều cao mắt người
     walkCamera.ellipsoid = new Vector3(0.28, WALK_EYE_HEIGHT / 2, 0.28);
     walkCamera.checkCollisions = true;
@@ -486,6 +495,16 @@ const HouseView3D = forwardRef<HouseView3DHandle, HouseView3DProps>(function Hou
     arcCamera.detachControl();
     scene.activeCamera = walkCamera;
     walkCamera.attachControl(canvas, true);
+
+    // Giới hạn góc ngước lên/cúi xuống — nếu không, di chuột lên/xuống quá đà có thể khiến
+    // góc nhìn “lật qua đỉnh đầu”, gây mất phương hướng/chóng mặt rất mạnh. Khoá trong
+    // khoảng ±85° (không cho phép nhìn thẳng đứng lên/xuống).
+    const maxPitch = Math.PI / 2 - 0.05;
+    const clampPitch = () => {
+      if (walkCamera.rotation.x > maxPitch) walkCamera.rotation.x = maxPitch;
+      else if (walkCamera.rotation.x < -maxPitch) walkCamera.rotation.x = -maxPitch;
+    };
+    scene.onBeforeRenderObservable.add(clampPitch);
 
     // Bấm chuột vào khung nhìn để khoá con trỏ, cho phép nhìn xung quanh tự do không cần giữ chuột
     const requestLock = () => {
@@ -502,6 +521,7 @@ const HouseView3D = forwardRef<HouseView3DHandle, HouseView3DProps>(function Hou
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
       canvas.removeEventListener('click', requestLock);
+      scene.onBeforeRenderObservable.removeCallback(clampPitch);
       walkCamera.detachControl();
       walkCamera.dispose();
       scene.collisionsEnabled = false;
