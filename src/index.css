@@ -592,6 +592,23 @@ textarea {
   background: #f3f4f6;
 }
 
+.view3d-walkthrough-room-select {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: #4b5563;
+}
+
+.view3d-walkthrough-room-select select {
+  padding: 7px 8px;
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  font-size: 13px;
+  font-family: inherit;
+  background: #fff;
+}
+
 /* ---------- Vật liệu ---------- */
 
 .materials-grid {

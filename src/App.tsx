@@ -193,7 +193,8 @@ export default function App() {
                 onWallOpacityChange={setWallOpacity}
                 onLookDefault={() => houseViewRef.current?.lookDefault()}
                 onLookFromTop={() => houseViewRef.current?.lookFromTop()}
-                onEnterWalkthrough={() => houseViewRef.current?.enterWalkthrough()}
+                rooms={currentPlan.rooms}
+                onEnterWalkthrough={(roomId) => houseViewRef.current?.enterWalkthrough(roomId)}
               />
             </FloatingPanel>
           )}

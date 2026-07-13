@@ -1,3 +1,5 @@
+import { useEffect, useMemo, useState } from 'react';
+import type { RoomSpec } from '../shared/types';
 import type { FloorFilter } from './HouseView3D';
 
 interface View3DConfigPanelProps {
@@ -14,7 +16,10 @@ interface View3DConfigPanelProps {
   onWallOpacityChange: (v: number) => void;
   onLookDefault: () => void;
   onLookFromTop: () => void;
-  onEnterWalkthrough: () => void;
+  /** Danh sách phòng của thiết kế hiện tại, dùng để cho người dùng chọn phòng bắt đầu tham quan */
+  rooms: RoomSpec[];
+  /** roomId để trống (undefined) nghĩa là bắt đầu tham quan ở vị trí trung tâm nhà */
+  onEnterWalkthrough: (roomId?: string) => void;
 }
 
 export default function View3DConfigPanel({
@@ -31,8 +36,37 @@ export default function View3DConfigPanel({
   onWallOpacityChange,
   onLookDefault,
   onLookFromTop,
+  rooms,
   onEnterWalkthrough,
 }: View3DConfigPanelProps) {
+  // Chỉ cho chọn những phòng thuộc tầng đang hiển thị, để tránh tham quan bắt đầu ở 1 tầng
+  // đang bị ẩn (không dựng tường/sàn) khiến người dùng "rơi" tự do.
+  const visibleRooms = useMemo(
+    () => (floorFilter === 'all' ? rooms : rooms.filter((r) => r.floor === floorFilter)),
+    [rooms, floorFilter],
+  );
+
+  // '' = bắt đầu ở vị trí trung tâm nhà (hành vi mặc định trước đây)
+  const [selectedRoomId, setSelectedRoomId] = useState('');
+
+  // Nếu phòng đang chọn không còn nằm trong danh sách hiển thị (đổi tầng lọc, đổi thiết kế...),
+  // đưa lựa chọn về "vị trí trung tâm nhà" cho an toàn.
+  useEffect(() => {
+    if (selectedRoomId && !visibleRooms.some((r) => r.id === selectedRoomId)) {
+      setSelectedRoomId('');
+    }
+  }, [visibleRooms, selectedRoomId]);
+
+  const roomsByFloor = useMemo(() => {
+    const map = new Map<number, RoomSpec[]>();
+    visibleRooms.forEach((r) => {
+      const list = map.get(r.floor) ?? [];
+      list.push(r);
+      map.set(r.floor, list);
+    });
+    return Array.from(map.entries()).sort((a, b) => a[0] - b[0]);
+  }, [visibleRooms]);
+
   return (
     <div className="view3d-config">
       <div className="view3d-control">
@@ -78,8 +112,26 @@ export default function View3DConfigPanel({
       </div>
 
       <div className="view3d-control">
-        <button type="button" className="btn-walkthrough" onClick={onEnterWalkthrough}>
-          🚶 Tham quan nhà
+        <span>Tham quan nhà</span>
+        <label className="view3d-walkthrough-room-select">
+          <span>Bắt đầu từ</span>
+          <select value={selectedRoomId} onChange={(e) => setSelectedRoomId(e.target.value)}>
+            <option value="">Vị trí trung tâm nhà</option>
+            {roomsByFloor.map(([floor, floorRooms]) => (
+              <optgroup key={floor} label={`Tầng ${floor}`}>
+                {floorRooms.map((r) => (
+                  <option key={r.id} value={r.id}>{r.name}</option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+        </label>
+        <button
+          type="button"
+          className="btn-walkthrough"
+          onClick={() => onEnterWalkthrough(selectedRoomId || undefined)}
+        >
+          🚶 Bắt đầu tham quan
         </button>
         <p className="hint">Đi lại trong nhà bằng WASD, nhìn xung quanh bằng chuột.</p>
       </div>

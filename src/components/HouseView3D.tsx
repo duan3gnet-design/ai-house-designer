@@ -54,8 +54,9 @@ export type FloorFilter = 'all' | number;
 export interface HouseView3DHandle {
   lookFromTop: () => void;
   lookDefault: () => void;
-  /** Bật chế độ tham quan nhà — camera góc nhìn người đi bộ (FPS-style) */
-  enterWalkthrough: () => void;
+  /** Bật chế độ tham quan nhà — camera góc nhìn người đi bộ (FPS-style). Truyền roomId để bắt
+   * đầu ngay tại phòng đó; bỏ trống để bắt đầu ở vị trí trung tâm nhà như mặc định. */
+  enterWalkthrough: (roomId?: string) => void;
   /** Tắt chế độ tham quan nhà, quay lại camera xoay quanh (ArcRotateCamera) như cũ */
   exitWalkthrough: () => void;
 }
@@ -105,6 +106,8 @@ const HouseView3D = forwardRef<HouseView3DHandle, HouseView3DProps>(function Hou
 
   // Chế độ "Tham quan nhà" — đi bộ trong nhà với camera góc nhìn người thứ nhất (FPS-style)
   const [walkthroughActive, setWalkthroughActive] = useState(false);
+  // Phòng được chọn để bắt đầu tham quan (null = bắt đầu ở vị trí trung tâm nhà như trước đây)
+  const [walkthroughRoomId, setWalkthroughRoomId] = useState<string | null>(null);
   // Bản sao dạng ref của walkthroughActive để đọc được bên trong closure của Effect 1 (vốn không
   // phụ thuộc walkthroughActive) — dùng để tắt việc chọn nội thất bằng click khi đang đi tham quan.
   const walkthroughActiveRef = useRef(false);
@@ -132,7 +135,10 @@ const HouseView3D = forwardRef<HouseView3DHandle, HouseView3DProps>(function Hou
       cam.alpha = -Math.PI / 3.2;
       cam.beta = Math.PI / 3;
     },
-    enterWalkthrough: () => setWalkthroughActive(true),
+    enterWalkthrough: (roomId?: string) => {
+      setWalkthroughRoomId(roomId ?? null);
+      setWalkthroughActive(true);
+    },
     exitWalkthrough: () => setWalkthroughActive(false),
   }), []);
 
@@ -462,13 +468,17 @@ const HouseView3D = forwardRef<HouseView3DHandle, HouseView3DProps>(function Hou
     scene.gravity = new Vector3(0, -0.9, 0);
 
     const { floorY } = computeFloorLayout(allFloors, floorFilter);
-    // Nếu đang xem "Tất cả" tầng thì bắt đầu tham quan từ tầng trệt (tầng thấp nhất) cho tự nhiên
-    const startFloor = floorFilter === 'all' ? allFloors[0] : floorFilter;
+    // Nếu có chọn phòng cụ thể, bắt đầu tham quan ngay tại tâm phòng đó; nếu không, giữ hành vi
+    // cũ — bắt đầu ở giữa nhà, trên tầng trệt (nếu đang xem "Tất cả" tầng) hoặc tầng đang lọc.
+    const targetRoom = walkthroughRoomId ? plan.rooms.find((r) => r.id === walkthroughRoomId) ?? null : null;
+    const startFloor = targetRoom ? targetRoom.floor : (floorFilter === 'all' ? allFloors[0] : floorFilter);
+    const startX = targetRoom ? targetRoom.x + targetRoom.width / 2 : plan.landWidth / 2;
+    const startZ = targetRoom ? targetRoom.y + targetRoom.height / 2 : plan.landLength / 2;
     const startY = floorY(startFloor) + SLAB_THICKNESS + WALK_EYE_HEIGHT;
 
     const walkCamera = new UniversalCamera(
       'walkCamera',
-      new Vector3(plan.landWidth / 2, startY, plan.landLength / 2),
+      new Vector3(startX, startY, startZ),
       scene,
     );
     walkCamera.minZ = 0.05;
@@ -532,7 +542,7 @@ const HouseView3D = forwardRef<HouseView3DHandle, HouseView3DProps>(function Hou
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [walkthroughActive]);
+  }, [walkthroughActive, walkthroughRoomId]);
 
   return <canvas ref={canvasRef} className="house-3d-canvas" />;
 });
