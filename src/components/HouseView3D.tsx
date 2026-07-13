@@ -1,8 +1,9 @@
-import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import {
   Engine,
   Scene,
   ArcRotateCamera,
+  UniversalCamera,
   HemisphericLight,
   DirectionalLight,
   ShadowGenerator,
@@ -45,12 +46,18 @@ const WALL_TRIM = WALL_THICKNESS / 2;
 const CEILING_THICKNESS = 0.08;
 const SKIRTING_HEIGHT = 0.1;
 const CROWN_HEIGHT = 0.05;
+/** Chiều cao mắt người tham quan tính từ mặt sàn, dùng cho chế độ "Tham quan nhà" (walkthrough) */
+const WALK_EYE_HEIGHT = 1.65;
 
 export type FloorFilter = 'all' | number;
 
 export interface HouseView3DHandle {
   lookFromTop: () => void;
   lookDefault: () => void;
+  /** Bật chế độ tham quan nhà — camera góc nhìn người đi bộ (FPS-style) */
+  enterWalkthrough: () => void;
+  /** Tắt chế độ tham quan nhà, quay lại camera xoay quanh (ArcRotateCamera) như cũ */
+  exitWalkthrough: () => void;
 }
 
 interface HouseView3DProps {
@@ -64,6 +71,8 @@ interface HouseView3DProps {
   selectedFurnitureId: string | null;
   /** Gọi khi người dùng click chọn (hoặc bỏ chọn) 1 món nội thất trực tiếp trong khung 3D */
   onSelectFurniture: (id: string | null) => void;
+  /** Gọi mỗi khi chế độ tham quan nhà được bật/tắt (kể cả khi người dùng tự nhấn ESC để thoát) */
+  onWalkthroughChange?: (active: boolean) => void;
 }
 
 /** Tính danh sách tầng hiện đang hiển thị + hàm quy đổi tầng -> toạ độ Y, dùng chung cho cả 2 effect */
@@ -75,7 +84,7 @@ function computeFloorLayout(allFloors: number[], floorFilter: FloorFilter) {
 }
 
 const HouseView3D = forwardRef<HouseView3DHandle, HouseView3DProps>(function HouseView3D(
-  { plan, floorFilter, showRoof, showCeiling, showFurniture, wallOpacity, selectedFurnitureId, onSelectFurniture },
+  { plan, floorFilter, showRoof, showCeiling, showFurniture, wallOpacity, selectedFurnitureId, onSelectFurniture, onWalkthroughChange },
   ref,
 ) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -93,6 +102,12 @@ const HouseView3D = forwardRef<HouseView3DHandle, HouseView3DProps>(function Hou
   // 1 thiết kế khác (plan.id thay đổi).
   const cameraStateRef = useRef<{ alpha: number; beta: number; radius: number; targetX: number; targetY: number; targetZ: number } | null>(null);
   const prevPlanIdRef = useRef<string | null>(null);
+
+  // Chế độ "Tham quan nhà" — đi bộ trong nhà với camera góc nhìn người thứ nhất (FPS-style)
+  const [walkthroughActive, setWalkthroughActive] = useState(false);
+  // Bản sao dạng ref của walkthroughActive để đọc được bên trong closure của Effect 1 (vốn không
+  // phụ thuộc walkthroughActive) — dùng để tắt việc chọn nội thất bằng click khi đang đi tham quan.
+  const walkthroughActiveRef = useRef(false);
 
   const allFloors = useMemo(
     () => Array.from(new Set(plan.rooms.map((r) => r.floor))).sort((a, b) => a - b),
@@ -112,6 +127,8 @@ const HouseView3D = forwardRef<HouseView3DHandle, HouseView3DProps>(function Hou
       cam.alpha = -Math.PI / 3.2;
       cam.beta = Math.PI / 3;
     },
+    enterWalkthrough: () => setWalkthroughActive(true),
+    exitWalkthrough: () => setWalkthroughActive(false),
   }), []);
 
   // ---------------------------------------------------------------------------------------------
@@ -218,6 +235,8 @@ const HouseView3D = forwardRef<HouseView3DHandle, HouseView3DProps>(function Hou
     ground.material = groundMat;
     ground.position.set(centerX, -0.05, centerZ);
     ground.receiveShadows = true;
+    // Có va chạm để khi tham quan (walkthrough) đi ra ngoài nhà vẫn đứng được trên mặt đất
+    ground.checkCollisions = true;
 
     // --- Sàn từng phòng (chỉ các tầng đang hiển thị), dùng chung 1 vật liệu nền theo lựa chọn ---
     geometry.roomSlabs
@@ -232,6 +251,8 @@ const HouseView3D = forwardRef<HouseView3DHandle, HouseView3DProps>(function Hou
         box.position.set(slab.x + slab.width / 2, y + SLAB_THICKNESS / 2, slab.y + slab.height / 2);
         box.material = floorMat;
         box.receiveShadows = true;
+        // Sàn phải có va chạm để camera tham quan (có trọng lực) đứng được trên đó thay vì rơi xuyên qua
+        box.checkCollisions = true;
       });
 
     // --- Trần nhà (tuỳ chọn hiện, mặc định tắt để vẫn xem được kiến trúc bên trong) ---
@@ -246,6 +267,7 @@ const HouseView3D = forwardRef<HouseView3DHandle, HouseView3DProps>(function Hou
         ceiling.position.set(centerX, y + CEILING_THICKNESS / 2, centerZ);
         ceiling.material = ceilingMat;
         ceiling.receiveShadows = true;
+        ceiling.checkCollisions = true;
       });
     }
 
@@ -271,8 +293,11 @@ const HouseView3D = forwardRef<HouseView3DHandle, HouseView3DProps>(function Hou
     }
 
     // --- Click chọn nội thất trực tiếp trong khung 3D để sửa (POINTERTAP phân biệt với thao tác kéo xoay camera) ---
+    // Bỏ qua khi đang ở chế độ tham quan (walkthrough) — lúc đó click dùng để khoá con trỏ chuột
+    // nhìn xung quanh, không phải để chọn nội thất.
     scene.onPointerObservable.add((pointerInfo) => {
       if (pointerInfo.type !== PointerEventTypes.POINTERTAP) return;
+      if (walkthroughActiveRef.current) return;
       const pickInfo = pointerInfo.pickInfo;
       if (!pickInfo || !pickInfo.hit || !pickInfo.pickedMesh) {
         onSelectFurniture(null);
@@ -382,6 +407,8 @@ const HouseView3D = forwardRef<HouseView3DHandle, HouseView3DProps>(function Hou
         node.getChildMeshes().forEach((mesh) => {
           mesh.receiveShadows = true;
           shadowGen.addShadowCaster(mesh);
+          // Va chạm để khi tham quan (walkthrough) không đi xuyên qua bàn/ghế/tủ...
+          mesh.checkCollisions = true;
         });
       }
     })();
@@ -405,6 +432,79 @@ const HouseView3D = forwardRef<HouseView3DHandle, HouseView3DProps>(function Hou
       if (mesh instanceof Mesh) highlightLayer.addMesh(mesh, Color3.FromHexString('#facc15'));
     });
   }, [plan.furniture, selectedFurnitureId]);
+
+  // ---------------------------------------------------------------------------------------------
+  // Effect 3: chế độ "Tham quan nhà" — camera góc nhìn người thứ nhất (UniversalCamera). Di chuyển
+  // bằng WASD/phím mũi tên, xoay đầu bằng chuột (khoá con trỏ khi bấm vào khung nhìn để nhìn tự do
+  // như game FPS), có trọng lực + va chạm với tường/sàn/nội thất để đi lại tự nhiên trong nhà.
+  // KHÔNG đụng tới Effect 1/2 (kiến trúc + nội thất) — chỉ tạm đổi activeCamera của scene đã dựng
+  // sẵn, nên bật/tắt tham quan không làm dựng lại toàn bộ mô hình.
+  // ---------------------------------------------------------------------------------------------
+  useEffect(() => {
+    walkthroughActiveRef.current = walkthroughActive;
+    onWalkthroughChange?.(walkthroughActive);
+    if (!walkthroughActive) return;
+
+    const scene = sceneRef.current;
+    const canvas = canvasRef.current;
+    const arcCamera = cameraRef.current;
+    if (!scene || !canvas || !arcCamera) return;
+
+    scene.collisionsEnabled = true;
+    scene.gravity = new Vector3(0, -0.9, 0);
+
+    const { floorY } = computeFloorLayout(allFloors, floorFilter);
+    // Nếu đang xem "Tất cả" tầng thì bắt đầu tham quan từ tầng trệt (tầng thấp nhất) cho tự nhiên
+    const startFloor = floorFilter === 'all' ? allFloors[0] : floorFilter;
+    const startY = floorY(startFloor) + SLAB_THICKNESS + WALK_EYE_HEIGHT;
+
+    const walkCamera = new UniversalCamera(
+      'walkCamera',
+      new Vector3(plan.landWidth / 2, startY, plan.landLength / 2),
+      scene,
+    );
+    walkCamera.minZ = 0.05;
+    walkCamera.speed = 0.11;
+    walkCamera.angularSensibility = 4200;
+    // Bao va chạm dạng con nhộng quanh camera: bán kính ~0.28m, cao bằng chiều cao mắt người
+    walkCamera.ellipsoid = new Vector3(0.28, WALK_EYE_HEIGHT / 2, 0.28);
+    walkCamera.checkCollisions = true;
+    walkCamera.applyGravity = true;
+    walkCamera.keysUp = [87, 38];
+    walkCamera.keysDown = [83, 40];
+    walkCamera.keysLeft = [65, 37];
+    walkCamera.keysRight = [68, 39];
+
+    arcCamera.detachControl();
+    scene.activeCamera = walkCamera;
+    walkCamera.attachControl(canvas, true);
+
+    // Bấm chuột vào khung nhìn để khoá con trỏ, cho phép nhìn xung quanh tự do không cần giữ chuột
+    const requestLock = () => {
+      if (document.pointerLockElement !== canvas) canvas.requestPointerLock?.();
+    };
+    canvas.addEventListener('click', requestLock);
+
+    // Nhấn ESC để thoát tham quan (trình duyệt cũng tự nhả khoá con trỏ khi nhấn ESC)
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setWalkthroughActive(false);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      canvas.removeEventListener('click', requestLock);
+      walkCamera.detachControl();
+      walkCamera.dispose();
+      scene.collisionsEnabled = false;
+      if (document.pointerLockElement === canvas) document.exitPointerLock();
+      if (sceneRef.current === scene) {
+        scene.activeCamera = arcCamera;
+        arcCamera.attachControl(canvas, true);
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [walkthroughActive]);
 
   return <canvas ref={canvasRef} className="house-3d-canvas" />;
 });
@@ -456,7 +556,7 @@ function buildWallSegment(
 
   function boxAlong(
     startAlong: number, endAlong: number, yFrom: number, yTo: number,
-    name: string, material: StandardMaterial, depth = WALL_THICKNESS,
+    name: string, material: StandardMaterial, depth = WALL_THICKNESS, collidable = false,
   ): Mesh | null {
     const segLen = endAlong - startAlong;
     const h = yTo - yFrom;
@@ -469,6 +569,9 @@ function buildWallSegment(
     box.rotation.y = -angle;
     box.material = material;
     box.receiveShadows = true;
+    // Chỉ các mảng tường đặc (không phải kính/cánh cửa/khung trang trí) mới cản va chạm khi tham
+    // quan — nhờ vậy người tham quan vẫn đi xuyên được qua các lỗ cửa ra vào đang mở.
+    if (collidable) box.checkCollisions = true;
     return box;
   }
 
@@ -487,7 +590,7 @@ function buildWallSegment(
   const opening = seg.opening;
 
   if (!opening) {
-    const wall = boxAlong(usableStart, usableEnd, SKIRTING_HEIGHT, WALL_HEIGHT - CROWN_HEIGHT, `wall-${seg.id}`, mats.wallMat);
+    const wall = boxAlong(usableStart, usableEnd, SKIRTING_HEIGHT, WALL_HEIGHT - CROWN_HEIGHT, `wall-${seg.id}`, mats.wallMat, WALL_THICKNESS, true);
     if (wall && mats.castShadow) mats.shadowGen.addShadowCaster(wall);
     return;
   }
@@ -496,12 +599,12 @@ function buildWallSegment(
   const openEnd = clamp(opening.offset + opening.width, usableStart, usableEnd);
   const trimMat = opening.type === 'garage_door' ? mats.wallMat : mats.frameMat;
 
-  const leftWall = boxAlong(usableStart, openStart, SKIRTING_HEIGHT, WALL_HEIGHT - CROWN_HEIGHT, `wall-${seg.id}-left`, mats.wallMat);
-  const rightWall = boxAlong(openEnd, usableEnd, SKIRTING_HEIGHT, WALL_HEIGHT - CROWN_HEIGHT, `wall-${seg.id}-right`, mats.wallMat);
-  const lintel = boxAlong(openStart, openEnd, opening.topHeight, WALL_HEIGHT, `wall-${seg.id}-lintel`, trimMat);
+  const leftWall = boxAlong(usableStart, openStart, SKIRTING_HEIGHT, WALL_HEIGHT - CROWN_HEIGHT, `wall-${seg.id}-left`, mats.wallMat, WALL_THICKNESS, true);
+  const rightWall = boxAlong(openEnd, usableEnd, SKIRTING_HEIGHT, WALL_HEIGHT - CROWN_HEIGHT, `wall-${seg.id}-right`, mats.wallMat, WALL_THICKNESS, true);
+  const lintel = boxAlong(openStart, openEnd, opening.topHeight, WALL_HEIGHT, `wall-${seg.id}-lintel`, trimMat, WALL_THICKNESS, true);
   let sill: Mesh | null = null;
   if (opening.sillHeight > 0) {
-    sill = boxAlong(openStart, openEnd, 0, opening.sillHeight, `wall-${seg.id}-sill`, trimMat);
+    sill = boxAlong(openStart, openEnd, 0, opening.sillHeight, `wall-${seg.id}-sill`, trimMat, WALL_THICKNESS, true);
   }
 
   if (mats.castShadow) {

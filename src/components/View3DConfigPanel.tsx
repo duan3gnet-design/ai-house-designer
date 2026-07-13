@@ -14,6 +14,7 @@ interface View3DConfigPanelProps {
   onWallOpacityChange: (v: number) => void;
   onLookDefault: () => void;
   onLookFromTop: () => void;
+  onEnterWalkthrough: () => void;
 }
 
 export default function View3DConfigPanel({
@@ -30,6 +31,7 @@ export default function View3DConfigPanel({
   onWallOpacityChange,
   onLookDefault,
   onLookFromTop,
+  onEnterWalkthrough,
 }: View3DConfigPanelProps) {
   return (
     <div className="view3d-config">
@@ -73,6 +75,13 @@ export default function View3DConfigPanel({
       <div className="view3d-control view3d-camera-buttons">
         <button type="button" onClick={onLookDefault}>Góc phối cảnh</button>
         <button type="button" onClick={onLookFromTop}>Nhìn từ trên xuống</button>
+      </div>
+
+      <div className="view3d-control">
+        <button type="button" className="btn-walkthrough" onClick={onEnterWalkthrough}>
+          🚶 Tham quan nhà
+        </button>
+        <p className="hint">Đi lại trong nhà bằng WASD, nhìn xung quanh bằng chuột.</p>
       </div>
     </div>
   );

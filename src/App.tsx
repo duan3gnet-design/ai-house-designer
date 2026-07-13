@@ -43,6 +43,9 @@ export default function App() {
   const [selectedFurnitureId, setSelectedFurnitureId] = useState<string | null>(null);
   const selectedFurnitureItem = currentPlan?.furniture.find((f) => f.id === selectedFurnitureId) ?? null;
 
+  // Chế độ "Tham quan nhà" — camera góc nhìn người đi bộ trong khung 3D (xem HouseView3D)
+  const [walkthroughActive, setWalkthroughActive] = useState(false);
+
   const allFloors = useMemo(
     () => (currentPlan ? Array.from(new Set(currentPlan.rooms.map((r) => r.floor))).sort((a, b) => a - b) : []),
     [currentPlan],
@@ -66,6 +69,14 @@ export default function App() {
   useEffect(() => {
     if (viewMode !== '3d') setSelectedFurnitureId(null);
   }, [viewMode]);
+
+  // Thoát tham quan nếu chuyển sang xem 2D hoặc đổi thiết kế khác
+  useEffect(() => {
+    if (viewMode !== '3d') houseViewRef.current?.exitWalkthrough();
+  }, [viewMode]);
+  useEffect(() => {
+    houseViewRef.current?.exitWalkthrough();
+  }, [currentPlan?.id]);
 
   return (
     <div className="app-shell">
@@ -112,6 +123,13 @@ export default function App() {
           </div>
         )}
 
+        {walkthroughActive && (
+          <div className="walkthrough-overlay">
+            <span>🚶 Đang tham quan — <strong>WASD</strong> di chuyển, chuột nhìn xung quanh, <strong>ESC</strong> để thoát</span>
+            <button type="button" onClick={() => houseViewRef.current?.exitWalkthrough()}>Thoát tham quan</button>
+          </div>
+        )}
+
         <div className="canvas-fill">
           {currentPlan ? (
             viewMode === '2d' ? (
@@ -128,6 +146,7 @@ export default function App() {
                 wallOpacity={wallOpacity}
                 selectedFurnitureId={selectedFurnitureId}
                 onSelectFurniture={setSelectedFurnitureId}
+                onWalkthroughChange={setWalkthroughActive}
               />
             )
           ) : (
@@ -174,6 +193,7 @@ export default function App() {
                 onWallOpacityChange={setWallOpacity}
                 onLookDefault={() => houseViewRef.current?.lookDefault()}
                 onLookFromTop={() => houseViewRef.current?.lookFromTop()}
+                onEnterWalkthrough={() => houseViewRef.current?.enterWalkthrough()}
               />
             </FloatingPanel>
           )}
