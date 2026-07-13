@@ -125,7 +125,7 @@ export default function App() {
 
         {walkthroughActive && (
           <div className="walkthrough-overlay">
-            <span>🚶 Đang tham quan — <strong>WASD</strong> di chuyển, chuột nhìn xung quanh, <strong>ESC</strong> để thoát</span>
+            <span>🚶 Đang tham quan — Click vào sàn để <strong>đi tới</strong>, kéo chuột để <strong>nhìn quanh</strong>, <strong>WASD</strong> đi thủ công, <strong>ESC</strong> để thoát</span>
             <button type="button" onClick={() => houseViewRef.current?.exitWalkthrough()}>Thoát tham quan</button>
           </div>
         )}

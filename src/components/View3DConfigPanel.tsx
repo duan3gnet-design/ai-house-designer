@@ -133,7 +133,7 @@ export default function View3DConfigPanel({
         >
           🚶 Bắt đầu tham quan
         </button>
-        <p className="hint">Đi lại trong nhà bằng WASD, nhìn xung quanh bằng chuột.</p>
+        <p className="hint">Click vào sàn để tự động đi tới, kéo chuột để nhìn quanh, hoặc dùng WASD để đi thủ công.</p>
       </div>
     </div>
   );

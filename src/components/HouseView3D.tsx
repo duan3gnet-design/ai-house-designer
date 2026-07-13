@@ -13,8 +13,10 @@ import {
   Color3,
   Color4,
   Vector3,
+  Ray,
   HighlightLayer,
   PointerEventTypes,
+  type PointerInfo,
   TransformNode,
   type Node,
   type AbstractMesh,
@@ -448,9 +450,9 @@ const HouseView3D = forwardRef<HouseView3DHandle, HouseView3DProps>(function Hou
   }, [plan.furniture, selectedFurnitureId]);
 
   // ---------------------------------------------------------------------------------------------
-  // Effect 3: chế độ "Tham quan nhà" — camera góc nhìn người thứ nhất (UniversalCamera). Di chuyển
-  // bằng WASD/phím mũi tên, xoay đầu bằng chuột (khoá con trỏ khi bấm vào khung nhìn để nhìn tự do
-  // như game FPS), có trọng lực + va chạm với tường/sàn/nội thất để đi lại tự nhiên trong nhà.
+  // Effect 3: chế độ "Tham quan nhà" — camera góc nhìn người thứ nhất (UniversalCamera). Click vào
+  // sàn để tự động đi tới điểm đó, kéo chuột để nhìn quanh, hoặc dùng WASD/phím mũi tên để đi
+  // thủ công — có trọng lực + va chạm với tường/sàn/nội thất để đi lại tự nhiên trong nhà.
   // KHÔNG đụng tới Effect 1/2 (kiến trúc + nội thất) — chỉ tạm đổi activeCamera của scene đã dựng
   // sẵn, nên bật/tắt tham quan không làm dựng lại toàn bộ mô hình.
   // ---------------------------------------------------------------------------------------------
@@ -516,11 +518,71 @@ const HouseView3D = forwardRef<HouseView3DHandle, HouseView3DProps>(function Hou
     };
     scene.onBeforeRenderObservable.add(clampPitch);
 
-    // Bấm chuột vào khung nhìn để khoá con trỏ, cho phép nhìn xung quanh tự do không cần giữ chuột
-    const requestLock = () => {
-      if (document.pointerLockElement !== canvas) canvas.requestPointerLock?.();
+    // --- Click để di chuyển tới điểm đó (đi bộ tự động) ---
+    // Giữ chuột kéo (thao tác mặc định của UniversalCamera) để nhìn xung quanh; còn click 1 cái
+    // (không kéo — POINTERTAP đã tự phân biệt việc này) trên sàn nhà sẽ cho camera tự đi bộ mượt
+    // tới điểm vừa click, có kiểm tra vật cản phía trước (tường/nội thất) để không đi xuyên qua.
+    const WALK_CLICK_SPEED = 2.2; // m/s
+    let walkTarget: Vector3 | null = null;
+
+    // Vòng tròn vàng đánh dấu điểm đến, cho người dùng biết đã click trúng đâu
+    const targetMarker = MeshBuilder.CreateDisc('walkTargetMarker', { radius: 0.22, tessellation: 24 }, scene);
+    targetMarker.rotation.x = Math.PI / 2;
+    targetMarker.isPickable = false;
+    targetMarker.checkCollisions = false;
+    targetMarker.isVisible = false;
+    const targetMarkerMat = new StandardMaterial('walkTargetMarkerMat', scene);
+    targetMarkerMat.diffuseColor = Color3.FromHexString('#facc15');
+    targetMarkerMat.emissiveColor = Color3.FromHexString('#facc15');
+    targetMarkerMat.alpha = 0.55;
+    targetMarkerMat.disableLighting = true;
+    targetMarkerMat.backFaceCulling = false;
+    targetMarker.material = targetMarkerMat;
+
+    const handleWalkClick = (pointerInfo: PointerInfo) => {
+      if (pointerInfo.type !== PointerEventTypes.POINTERTAP) return;
+      const pickInfo = pointerInfo.pickInfo;
+      if (!pickInfo?.hit || !pickInfo.pickedMesh || !pickInfo.pickedPoint) return;
+      if (!pickInfo.pickedMesh.checkCollisions) return;
+      // Chỉ chấp nhận click trúng bề mặt nằm ngang hướng lên (sàn nhà/mặt đất) làm điểm đến —
+      // click trúng tường/nội thất (bề mặt đứng) thì bỏ qua để tránh đi xuyên/kẹt vào đó.
+      const normal = pickInfo.getNormal(true);
+      if (!normal || normal.y < 0.5) return;
+      walkTarget = pickInfo.pickedPoint.clone();
+      targetMarker.position.set(walkTarget.x, walkTarget.y + 0.02, walkTarget.z);
+      targetMarker.isVisible = true;
     };
-    canvas.addEventListener('click', requestLock);
+    scene.onPointerObservable.add(handleWalkClick);
+
+    const moveTowardWalkTarget = () => {
+      if (!walkTarget) return;
+      const dx = walkTarget.x - walkCamera.position.x;
+      const dz = walkTarget.z - walkCamera.position.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist < 0.15) {
+        walkTarget = null;
+        targetMarker.isVisible = false;
+        return;
+      }
+      const dirX = dx / dist;
+      const dirZ = dz / dist;
+      const deltaSeconds = scene.getEngine().getDeltaTime() / 1000;
+      const step = Math.min(dist, WALK_CLICK_SPEED * deltaSeconds);
+
+      // Dò phía trước bằng 1 tia ngắn ngang tầm người — nếu có vật cản (tường/nội thất) thì dừng
+      // lại trước khi chạm, không đi xuyên qua.
+      const ray = new Ray(walkCamera.position.clone(), new Vector3(dirX, 0, dirZ), step + 0.35);
+      const obstruction = scene.pickWithRay(ray, (mesh) => mesh.checkCollisions && mesh !== targetMarker);
+      if (obstruction?.hit) {
+        walkTarget = null;
+        targetMarker.isVisible = false;
+        return;
+      }
+
+      walkCamera.position.x += dirX * step;
+      walkCamera.position.z += dirZ * step;
+    };
+    scene.onBeforeRenderObservable.add(moveTowardWalkTarget);
 
     // Nhấn ESC để thoát tham quan (trình duyệt cũng tự nhả khoá con trỏ khi nhấn ESC)
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -530,12 +592,13 @@ const HouseView3D = forwardRef<HouseView3DHandle, HouseView3DProps>(function Hou
 
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
-      canvas.removeEventListener('click', requestLock);
+      scene.onPointerObservable.removeCallback(handleWalkClick);
       scene.onBeforeRenderObservable.removeCallback(clampPitch);
+      scene.onBeforeRenderObservable.removeCallback(moveTowardWalkTarget);
+      targetMarker.dispose();
       walkCamera.detachControl();
       walkCamera.dispose();
       scene.collisionsEnabled = false;
-      if (document.pointerLockElement === canvas) document.exitPointerLock();
       if (sceneRef.current === scene) {
         scene.activeCamera = arcCamera;
         arcCamera.attachControl(canvas, true);
