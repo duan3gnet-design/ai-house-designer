@@ -108,6 +108,11 @@ const HouseView3D = forwardRef<HouseView3DHandle, HouseView3DProps>(function Hou
   // Bản sao dạng ref của walkthroughActive để đọc được bên trong closure của Effect 1 (vốn không
   // phụ thuộc walkthroughActive) — dùng để tắt việc chọn nội thất bằng click khi đang đi tham quan.
   const walkthroughActiveRef = useRef(false);
+  // Tăng dần mỗi khi Effect 1 dựng lại toàn bộ scene (đổi tầng lọc, bật/tắt mái/trần, độ
+  // trong suốt tường...). Effect 2 (nội thất) dựa vào giá trị này để biết khi nào cần dựng lại
+  // nội thất vào scene mới — nếu không, nội thất sẽ "biến mất" vì vẫn thuộc về scene cũ đã
+  // bị dispose trong khi Effect 2 không chạy lại (do không có deps nào của nó thay đổi).
+  const [sceneVersion, setSceneVersion] = useState(0);
 
   const allFloors = useMemo(
     () => Array.from(new Set(plan.rooms.map((r) => r.floor))).sort((a, b) => a - b),
@@ -145,6 +150,9 @@ const HouseView3D = forwardRef<HouseView3DHandle, HouseView3DProps>(function Hou
     const scene = new Scene(engine);
     scene.clearColor = new Color4(0.75, 0.86, 0.96, 1);
     sceneRef.current = scene;
+    // Báo cho Effect 2 (nội thất) biết có scene mới để dựng lại nội thất vào đó — xem giải
+    // thích ở khai báo sceneVersion phía trên.
+    setSceneVersion((v) => v + 1);
 
     // Nhiều nội thất GLB (Hyper3D Rodin, Blender, Sketchfab...) dùng vật liệu PBR theo chuẩn glTF,
     // cần có environment texture để tính phản xạ/ánh sáng môi trường — nếu thiếu, vật liệu PBR
@@ -417,7 +425,7 @@ const HouseView3D = forwardRef<HouseView3DHandle, HouseView3DProps>(function Hou
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [plan.furniture, showFurniture, floorFilter, allFloors, plan.id]);
+  }, [plan.furniture, showFurniture, floorFilter, allFloors, plan.id, sceneVersion]);
 
   // Áp viền sáng cho món nội thất đang được chọn — tách riêng để đổi lựa chọn không làm build lại
   // scene hay nội thất, chỉ thêm/bỏ hiệu ứng viền sáng trên các mesh đã có sẵn.
