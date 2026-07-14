@@ -1,10 +1,21 @@
-import type { FloorPlan, RoomType } from './types';
+import type { FloorFilter, FloorPlan, RoomType } from './types';
 
 // ---------- Hằng số kích thước dùng chung cho renderer 3D ----------
 export const WALL_THICKNESS = 0.15;
 export const WALL_HEIGHT = 3.0;
 export const SLAB_THICKNESS = 0.2;
 export const FLOOR_STEP = WALL_HEIGHT + SLAB_THICKNESS;
+
+/**
+ * Tính danh sách tầng đang hiển thị + hàm quy đổi tầng -> toạ độ Y, dùng chung cho cả việc dựng
+ * kiến trúc, dựng nội thất, và camera tham quan nhà — tránh lặp lại logic ở nhiều nơi.
+ */
+export function computeFloorLayout(allFloors: number[], floorFilter: FloorFilter) {
+  const visibleFloors = floorFilter === 'all' ? allFloors : [floorFilter];
+  const isolating = floorFilter !== 'all';
+  const floorY = (floor: number) => (isolating ? 0 : (floor - 1) * FLOOR_STEP);
+  return { visibleFloors, isolating, floorY };
+}
 
 export const DOOR_HEIGHT = 2.1;
 export const WINDOW_SILL_HEIGHT = 1.0;

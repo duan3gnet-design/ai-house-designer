@@ -1,4 +1,4 @@
-import { Color3, MeshBuilder, Scene, SceneLoader, StandardMaterial, Texture, TransformNode } from '@babylonjs/core';
+import { Color3, MeshBuilder, Scene, SceneLoader, StandardMaterial, Texture, TransformNode, type AbstractMesh, type Node } from '@babylonjs/core';
 import '@babylonjs/loaders/glTF';
 import type { FurnitureItem } from '../shared/types';
 
@@ -24,6 +24,18 @@ function mat(scene: Scene, hex: string, key: string, alpha?: number, glow?: bool
 export function clearFurnitureMaterialCache(): void {
   materialCache.clear();
   textureMaterialCache.clear();
+}
+
+/** Đi ngược lên chuỗi cha của 1 mesh để tìm TransformNode gốc có gắn metadata.furnitureId, dùng khi
+ *  người dùng click chọn 1 món nội thất trực tiếp trong khung 3D. */
+export function findFurnitureId(mesh: AbstractMesh): string | null {
+  let node: Node | null = mesh;
+  while (node) {
+    const meta = (node as { metadata?: { furnitureId?: string } }).metadata;
+    if (meta?.furnitureId) return meta.furnitureId;
+    node = node.parent;
+  }
+  return null;
 }
 
 /** Tạo (hoặc lấy từ cache) 1 material dùng ảnh quét từ ngoài (data URL) làm diffuse texture */

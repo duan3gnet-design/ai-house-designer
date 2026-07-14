@@ -145,3 +145,7 @@ export interface LibraryModelEntry {
 }
 
 export type { HouseMaterials } from './materials';
+
+/** Bộ lọc tầng hiển thị trong khung 3D: 'all' = tất cả tầng xếp chồng lên nhau, số = chỉ 1 tầng đó */
+export type FloorFilter = 'all' | number;
+

@@ -20,6 +20,19 @@ bằng từ mô tả (Groq API), xem phối cảnh 3D thời gian thực (Babylo
 - Nhà được dựng thủ tục (procedural): tường, sàn, trần, mái, cửa ra vào, cửa sổ (kèm khung/
   kính), tự động khoét lỗ mở theo vị trí khai báo trong mặt bằng.
 
+### Tham quan nhà (Walkthrough)
+- **Camera góc nhìn người đi bộ** trong khung 3D — bật từ panel "Cấu hình phối cảnh" (nút
+  "🚶 Bắt đầu tham quan").
+- **Chọn phòng để bắt đầu**: dạng thả xuống liệt kê tất cả phòng theo từng tầng (chỉ hiện
+  phòng thuộc tầng đang xem) — hoặc để trống để bắt đầu ở vị trí trung tâm nhà.
+- **Điều khiển**: click vào sàn để tự động đi tới điểm đó (có đánh dấu bằng vòng tròn vàng
+  và tự dừng trước vật cản nếu trúng tường/nội thất), giữ chuột kéo để nhìn quanh, hoặc dùng
+  **WASD**/phím mũi tên để đi thủ công. Nhấn **ESC** hoặc nút "Thoát tham quan" để quay lại camera
+  phối cảnh thường.
+- Có trọng lực + va chạm với tường/sàn/nội thất để đi lại tự nhiên (không đi xuyên tường,
+  nhưng vẫn đi qua được cửa ra vào đang mở); góc ngước lên/cúi xuống được giới hạn ±85° và tắt
+  quán tính camera để giảm cảm giác chóng mặt.
+
 ### Nội thất
 - Tự động sắp xếp nội thất phù hợp theo loại phòng (giường, sofa, bàn ăn, tủ bếp, bồn
   tắm, bể cá, đèn... — dựng bằng hình khối đơn giản, không cần model 3D có sẵn).
@@ -104,12 +117,18 @@ src/
   babylon/
     materialFactory.ts            # Tạo material Babylon cho tường/nền/trần/cửa (bao gồm texture quét)
     furnitureFactory.ts            # Dựng nội thất bằng hình khối + nạp model .glb tùy chỉnh
+    wallBuilder.ts                  # Dựng 3D cho 1 đoạn tường (tường đặc hoặc có cửa/cửa sổ)
+    houseSceneBuilder.ts             # Dựng toàn bộ kiến trúc + vật liệu + ánh sáng + camera cho 1 thiết kế
+
+  hooks/
+    useFurnitureSync.ts             # Đồng bộ nội thất (Babylon node) với plan.furniture
+    useWalkthroughCamera.ts          # Camera "Tham quan nhà" (góc nhìn người đi bộ, click-to-move)
 
   components/
     DesignForm.tsx                 # Form nhập yêu cầu thiết kế
     FloorPlanCanvas.tsx             # Sơ đồ mặt bằng 2D (SVG)
-    HouseView3D.tsx                  # Khung nhìn 3D Babylon.js (tường, mái, nội thất, click chọn)
-    View3DConfigPanel.tsx            # Bật/tắt mái/trần/nội thất, lọc tầng, độ trong suốt tường
+    HouseView3D.tsx                  # Khung nhìn 3D Babylon.js — điều phối các module trên (ref/effect/click chọn)
+    View3DConfigPanel.tsx            # Bật/tắt mái/trần/nội thất, lọc tầng, độ trong suốt tường, tham quan nhà
     MaterialsPanel.tsx                # Chọn màu/hoạ tiết + quét ảnh vật liệu
     FurnitureEditPanel.tsx             # Sửa nội thất được chọn từ khung 3D
     Model3DGenerator.tsx                # Nút "Chọn model" + xoá model đang áp, trong panel sửa nội thất
