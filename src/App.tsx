@@ -9,6 +9,7 @@ import View3DConfigPanel from './components/View3DConfigPanel';
 import MaterialsPanel from './components/MaterialsPanel';
 import RoomList from './components/RoomList';
 import FurnitureEditPanel from './components/FurnitureEditPanel';
+import WallOpeningEditPanel from './components/WallOpeningEditPanel';
 import SettingsModal from './components/SettingsModal';
 
 type ViewMode = '2d' | '3d';
@@ -43,6 +44,9 @@ export default function App() {
   const [selectedFurnitureId, setSelectedFurnitureId] = useState<string | null>(null);
   const selectedFurnitureItem = currentPlan?.furniture.find((f) => f.id === selectedFurnitureId) ?? null;
 
+  // Đoạn tường/cửa ra vào/cửa sổ đang được chọn để sửa trực tiếp từ khung nhìn 3D
+  const [selectedWallSegmentId, setSelectedWallSegmentId] = useState<string | null>(null);
+
   // Chế độ "Tham quan nhà" — camera góc nhìn người đi bộ trong khung 3D (xem HouseView3D)
   const [walkthroughActive, setWalkthroughActive] = useState(false);
 
@@ -63,11 +67,15 @@ export default function App() {
   useEffect(() => {
     setFloorFilter('all');
     setSelectedFurnitureId(null);
+    setSelectedWallSegmentId(null);
   }, [currentPlan?.id]);
 
-  // Chỉ cho phép chọn nội thất khi đang xem 3D
+  // Chỉ cho phép chọn nội thất/tường khi đang xem 3D
   useEffect(() => {
-    if (viewMode !== '3d') setSelectedFurnitureId(null);
+    if (viewMode !== '3d') {
+      setSelectedFurnitureId(null);
+      setSelectedWallSegmentId(null);
+    }
   }, [viewMode]);
 
   // Thoát tham quan nếu chuyển sang xem 2D hoặc đổi thiết kế khác
@@ -146,6 +154,8 @@ export default function App() {
                 wallOpacity={wallOpacity}
                 selectedFurnitureId={selectedFurnitureId}
                 onSelectFurniture={setSelectedFurnitureId}
+                selectedWallSegmentId={selectedWallSegmentId}
+                onSelectWallSegment={setSelectedWallSegmentId}
                 onWalkthroughChange={setWalkthroughActive}
               />
             )
@@ -212,6 +222,20 @@ export default function App() {
               width={560}
             >
               <FurnitureEditPanel item={selectedFurnitureItem} onClose={() => setSelectedFurnitureId(null)} />
+            </FloatingPanel>
+          )}
+
+          {selectedWallSegmentId && currentPlan && viewMode === '3d' && (
+            <FloatingPanel
+              title="Sửa cửa ra vào / cửa sổ"
+              onClose={() => setSelectedWallSegmentId(null)}
+              width={360}
+            >
+              <WallOpeningEditPanel
+                plan={currentPlan}
+                wallSegmentId={selectedWallSegmentId}
+                onClose={() => setSelectedWallSegmentId(null)}
+              />
             </FloatingPanel>
           )}
         </div>

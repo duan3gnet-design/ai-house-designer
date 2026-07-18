@@ -107,6 +107,9 @@ export interface FloorPlan {
   materials: HouseMaterials;
   /** Nội thất (giường, sofa, tivi, bồn tắm, bể cá, cây cảnh, đèn...) tự sinh theo từng phòng */
   furniture: FurnitureItem[];
+  /** Tùy chỉnh do người dùng thực hiện cho cửa ra vào/cửa sổ/cửa gara — ghi đè lên kết quả tự
+   *  động sinh theo bố cục phòng. Khoá theo id đoạn tường (xem shared/houseGeometry.ts). */
+  openingOverrides?: Record<string, OpeningOverride>;
 }
 
 export interface FloorPlanSummary {
@@ -148,4 +151,22 @@ export type { HouseMaterials } from './materials';
 
 /** Bộ lọc tầng hiển thị trong khung 3D: 'all' = tất cả tầng xếp chồng lên nhau, số = chỉ 1 tầng đó */
 export type FloorFilter = 'all' | number;
+
+export type OpeningType = 'door' | 'window' | 'garage_door';
+
+/** Tùy chỉnh do người dùng thực hiện cho 1 lỗ mở (cửa ra vào/cửa sổ/cửa gara) trên 1 đoạn
+ *  tường cụ thể — ghi đè lên kết quả tự động sinh theo bố cục phòng. Mỗi đoạn tường tối đa 1
+ *  lỗ mở. */
+export interface OpeningOverride {
+  /** true = ẩn hẳn lỗ mở này (dù mặc định tự sinh có cửa/cửa sổ ở đây) */
+  removed?: boolean;
+  type?: OpeningType;
+  /** Vị trí bắt đầu lỗ mở, đo dọc theo tường (m) */
+  offset?: number;
+  width?: number;
+  sillHeight?: number;
+  topHeight?: number;
+  /** Model 3D thật (.glb, dạng data URL) thay cho hình khối thủ tục mặc định cho cửa/cửa sổ này */
+  customModelDataUrl?: string;
+}
 

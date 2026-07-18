@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { FloorPlan, FloorPlanRequest, FloorPlanSummary, HouseMaterials, FurnitureItem } from '../shared/types';
+import type { FloorPlan, FloorPlanRequest, FloorPlanSummary, HouseMaterials, FurnitureItem, OpeningOverride } from '../shared/types';
 
 interface DesignState {
   currentPlan: FloorPlan | null;
@@ -18,6 +18,10 @@ interface DesignState {
   updateMaterials: (partial: Partial<HouseMaterials>) => Promise<void>;
   updateFurnitureItem: (itemId: string, partial: Partial<FurnitureItem>) => Promise<void>;
   removeFurnitureItem: (itemId: string) => Promise<void>;
+  /** Tạo/cập nhật tùy chỉnh cho cửa ra vào/cửa sổ trên 1 đoạn tường (khoá theo wallSegmentId) */
+  updateOpeningOverride: (wallSegmentId: string, patch: Partial<OpeningOverride>) => Promise<void>;
+  /** Xóa tùy chỉnh, quay về kết quả tự động sinh mặc định cho đoạn tường đó */
+  clearOpeningOverride: (wallSegmentId: string) => Promise<void>;
   clearError: () => void;
 }
 
@@ -92,6 +96,31 @@ export const useDesignStore = create<DesignState>((set, get) => ({
       ...current,
       furniture: current.furniture.filter((item) => item.id !== itemId),
     };
+    set({ currentPlan: updated });
+    await window.api.saveDesign(updated);
+  },
+
+  updateOpeningOverride: async (wallSegmentId, patch) => {
+    const current = get().currentPlan;
+    if (!current) return;
+    const existing = current.openingOverrides?.[wallSegmentId] ?? {};
+    const updated: FloorPlan = {
+      ...current,
+      openingOverrides: {
+        ...current.openingOverrides,
+        [wallSegmentId]: { ...existing, ...patch },
+      },
+    };
+    set({ currentPlan: updated });
+    await window.api.saveDesign(updated);
+  },
+
+  clearOpeningOverride: async (wallSegmentId) => {
+    const current = get().currentPlan;
+    if (!current?.openingOverrides?.[wallSegmentId]) return;
+    const nextOverrides = { ...current.openingOverrides };
+    delete nextOverrides[wallSegmentId];
+    const updated: FloorPlan = { ...current, openingOverrides: nextOverrides };
     set({ currentPlan: updated });
     await window.api.saveDesign(updated);
   },

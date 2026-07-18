@@ -1,4 +1,4 @@
-import { Mesh, MeshBuilder, Scene, StandardMaterial, type ShadowGenerator } from '@babylonjs/core';
+import { Mesh, MeshBuilder, Scene, StandardMaterial, type AbstractMesh, type Node, type ShadowGenerator } from '@babylonjs/core';
 import { WALL_THICKNESS, WALL_HEIGHT, SLAB_THICKNESS, type WallSegment3D } from '../shared/houseGeometry';
 
 /** Khoảng hở rất nhỏ giữa các mặt tiếp giáp (sàn/tường/mái) để tránh hiện tượng "z-fighting" nhấp nháy */
@@ -19,21 +19,43 @@ export interface WallMaterials {
   castShadow: boolean;
 }
 
+/** Đọc id đoạn tường gắn trên 1 mesh (đi ngược lên chuỗi cha nếu cần — ví dụ model 3D tùy chỉnh
+ *  cho cửa/cửa sổ chỉ gắn metadata trên TransformNode gốc, không phải từng mesh con). Dùng khi
+ *  người dùng click chọn 1 đoạn tường/cửa ra vào/cửa sổ trực tiếp trong khung 3D để sửa. */
+export function findWallSegmentId(mesh: AbstractMesh): string | null {
+  let node: Node | null = mesh;
+  while (node) {
+    const meta = (node as { metadata?: { wallSegmentId?: string } }).metadata;
+    if (meta?.wallSegmentId) return meta.wallSegmentId;
+    node = node.parent;
+  }
+  return null;
+}
+
 /**
  * Dựng 3D cho 1 đoạn tường: nếu không có lỗ mở thì dựng 1 tường đặc; nếu có (cửa ra vào/cửa sổ/cửa
  * gara) thì dựng 2 mảng tường 2 bên + đà trên (lintel) + bậu dưới (sill nếu là cửa sổ), kèm
  * kính + khung song cửa (cửa sổ) hoặc cánh cửa + tay nắm (cửa ra vào/gara).
+ *
+ * Trả về toàn bộ mesh vừa tạo cho đoạn tường này (đã gắn metadata.wallSegmentId) để nơi gọi có thể
+ * dùng cho việc click-chọn để sửa hoặc tô viền sáng khi được chọn.
  */
 export function buildWallSegment(
   scene: Scene,
   seg: WallSegment3D,
   floorBaseY: number,
   mats: WallMaterials,
-): void {
+  /** true nếu đoạn tường này đang dùng model 3D tùy chỉnh cho cửa/cửa sổ (nạp riêng, async — xem
+   *  hooks/useOpeningModels.ts) — khi đó bỏ qua phần "lấp đầy" lỗ mở (kính/cánh cửa) ở đây,
+   *  chỉ giữ khung/đà/bậu xung quanh để model tùy chỉnh lắp vào. */
+  hasCustomModel = false,
+): Mesh[] {
+  const createdMeshes: Mesh[] = [];
+
   const dx = seg.x2 - seg.x1;
   const dy = seg.y2 - seg.y1;
   const rawLength = Math.hypot(dx, dy);
-  if (rawLength < 0.05) return;
+  if (rawLength < 0.05) return createdMeshes;
 
   const angle = Math.atan2(dy, dx);
   const dirX = dx / rawLength;
@@ -42,7 +64,7 @@ export function buildWallSegment(
 
   const usableStart = WALL_TRIM;
   const usableEnd = rawLength - WALL_TRIM;
-  if (usableEnd <= usableStart) return;
+  if (usableEnd <= usableStart) return createdMeshes;
 
   function boxAlong(
     startAlong: number, endAlong: number, yFrom: number, yTo: number,
@@ -62,6 +84,9 @@ export function buildWallSegment(
     // Chỉ các mảng tường đặc (không phải kính/cánh cửa/khung trang trí) mới cản va chạm khi tham
     // quan — nhờ vậy người tham quan vẫn đi xuyên được qua các lỗ cửa ra vào đang mở.
     if (collidable) box.checkCollisions = true;
+    // Gắn id đoạn tường để click chọn được cả tường lẫn cửa/cửa sổ trên nó (xem findWallSegmentId)
+    box.metadata = { wallSegmentId: seg.id };
+    createdMeshes.push(box);
     return box;
   }
 
@@ -74,6 +99,8 @@ export function buildWallSegment(
     const s = MeshBuilder.CreateSphere(name, { diameter: diam, segments: 10 }, scene);
     s.position.set(midX + normalX, baseY + yPos, midZ + normalZ);
     s.material = material;
+    s.metadata = { wallSegmentId: seg.id };
+    createdMeshes.push(s);
     return s;
   }
 
@@ -82,7 +109,7 @@ export function buildWallSegment(
   if (!opening) {
     const wall = boxAlong(usableStart, usableEnd, SKIRTING_HEIGHT, WALL_HEIGHT - CROWN_HEIGHT, `wall-${seg.id}`, mats.wallMat, WALL_THICKNESS, true);
     if (wall && mats.castShadow) mats.shadowGen.addShadowCaster(wall);
-    return;
+    return createdMeshes;
   }
 
   const openStart = clamp(opening.offset, usableStart, usableEnd);
@@ -104,14 +131,16 @@ export function buildWallSegment(
   }
 
   if (opening.type === 'window') {
-    boxAlong(openStart, openEnd, opening.sillHeight, opening.topHeight, `glass-${seg.id}`, mats.glassMat, WALL_THICKNESS * 0.25);
+    if (!hasCustomModel) {
+      boxAlong(openStart, openEnd, opening.sillHeight, opening.topHeight, `glass-${seg.id}`, mats.glassMat, WALL_THICKNESS * 0.25);
 
-    // Khung song cửa hình chữ thập (mullion) cho chân thực hơn thay vì tấm kính trơn
-    const midAlong = (openStart + openEnd) / 2;
-    const midHeight = (opening.sillHeight + opening.topHeight) / 2;
-    boxAlong(midAlong - 0.02, midAlong + 0.02, opening.sillHeight, opening.topHeight, `mullionV-${seg.id}`, mats.frameMat, WALL_THICKNESS * 0.3);
-    boxAlong(openStart, openEnd, midHeight - 0.02, midHeight + 0.02, `mullionH-${seg.id}`, mats.frameMat, WALL_THICKNESS * 0.3);
-  } else {
+      // Khung song cửa hình chữ thập (mullion) cho chân thực hơn thay vì tấm kính trơn
+      const midAlong = (openStart + openEnd) / 2;
+      const midHeight = (opening.sillHeight + opening.topHeight) / 2;
+      boxAlong(midAlong - 0.02, midAlong + 0.02, opening.sillHeight, opening.topHeight, `mullionV-${seg.id}`, mats.frameMat, WALL_THICKNESS * 0.3);
+      boxAlong(openStart, openEnd, midHeight - 0.02, midHeight + 0.02, `mullionH-${seg.id}`, mats.frameMat, WALL_THICKNESS * 0.3);
+    }
+  } else if (!hasCustomModel) {
     const panelMat = opening.type === 'garage_door' ? mats.garageDoorMat : mats.doorMat;
     boxAlong(openStart, openEnd, 0, opening.topHeight, `door-${seg.id}`, panelMat, WALL_THICKNESS * 0.3);
 
@@ -131,6 +160,8 @@ export function buildWallSegment(
       sphereAt(handleAlong, 1.0, `handle-${seg.id}`, mats.hardwareMat, 0.05, WALL_THICKNESS * 0.6);
     }
   }
+
+  return createdMeshes;
 }
 
 function clamp(n: number, min: number, max: number): number {

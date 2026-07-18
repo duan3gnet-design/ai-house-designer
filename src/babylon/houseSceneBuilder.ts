@@ -6,6 +6,7 @@ import {
   DirectionalLight,
   ShadowGenerator,
   MeshBuilder,
+  type Mesh,
   StandardMaterial,
   Color3,
   Color4,
@@ -14,7 +15,7 @@ import {
   PointerEventTypes,
 } from '@babylonjs/core';
 import type { FloorFilter, FloorPlan } from '../shared/types';
-import { buildHouseGeometry, SLAB_THICKNESS, FLOOR_STEP, computeFloorLayout } from '../shared/houseGeometry';
+import { buildHouseGeometry, SLAB_THICKNESS, FLOOR_STEP, computeFloorLayout, type WallSegment3D } from '../shared/houseGeometry';
 import {
   createWallMaterial,
   createFloorMaterial,
@@ -27,7 +28,7 @@ import {
   createGarageDoorMaterial,
 } from './materialFactory';
 import { findFurnitureId } from './furnitureFactory';
-import { buildWallSegment, SEAM_GAP } from './wallBuilder';
+import { buildWallSegment, findWallSegmentId, SEAM_GAP } from './wallBuilder';
 
 const CEILING_THICKNESS = 0.08;
 
@@ -52,6 +53,9 @@ export interface BuildHouseSceneParams {
   savedCameraState: SavedCameraState | null;
   /** Gọi khi người dùng click chọn (hoặc bỏ chọn) 1 món nội thất trực tiếp trong khung 3D */
   onSelectFurniture: (id: string | null) => void;
+  /** Gọi khi người dùng click chọn (hoặc bỏ chọn) 1 đoạn tường/cửa ra vào/cửa sổ trực tiếp trong
+   *  khung 3D — tham số là id đoạn tường (WallSegment3D.id) */
+  onSelectWallSegment: (wallSegmentId: string | null) => void;
   /** Đọc giá trị mới nhất mà không cần dựng lại scene — dùng để bỏ qua việc chọn nội thất bằng
    *  click khi đang ở chế độ tham quan nhà (camera đổi mục đích cho click) */
   isWalkthroughActive: () => boolean;
@@ -63,6 +67,12 @@ export interface BuiltHouseScene {
   camera: ArcRotateCamera;
   shadowGen: ShadowGenerator;
   highlightLayer: HighlightLayer;
+  /** Mesh của từng đoạn tường (gồm cả cửa/cửa sổ trên đó, nếu có), khoá theo id đoạn tường —
+   *  dùng để tô viền sáng khi đoạn tường đó được chọn. */
+  wallMeshesBySegmentId: Map<string, Mesh[]>;
+  /** Toàn bộ đoạn tường đang hiển thị (đã áp override của người dùng) — dùng để nạp model 3D
+   *  tùy chỉnh cho cửa/cửa sổ (xem hooks/useOpeningModels.ts) */
+  visibleWallSegments: WallSegment3D[];
 }
 
 /**
@@ -74,7 +84,7 @@ export interface BuiltHouseScene {
 export function buildHouseScene(params: BuildHouseSceneParams): BuiltHouseScene {
   const {
     canvas, plan, allFloors, floorFilter, showRoof, showCeiling, wallOpacity,
-    savedCameraState, onSelectFurniture, isWalkthroughActive,
+    savedCameraState, onSelectFurniture, onSelectWallSegment, isWalkthroughActive,
   } = params;
 
   const engine = new Engine(canvas, true, { preserveDrawingBuffer: true, stencil: true });
@@ -198,11 +208,15 @@ export function buildHouseScene(params: BuildHouseSceneParams): BuiltHouseScene 
   }
 
   // --- Tường, có khoét lỗ cửa ra vào / cửa sổ nếu có ---
-  geometry.wallSegments
-    .filter((seg) => visibleFloors.includes(seg.floor))
-    .forEach((seg) => buildWallSegment(scene, seg, floorY(seg.floor), {
+  const wallMeshesBySegmentId = new Map<string, Mesh[]>();
+  const visibleWallSegments = geometry.wallSegments.filter((seg) => visibleFloors.includes(seg.floor));
+  visibleWallSegments.forEach((seg) => {
+    const hasCustomModel = !!plan.openingOverrides?.[seg.id]?.customModelDataUrl && !!seg.opening;
+    const meshes = buildWallSegment(scene, seg, floorY(seg.floor), {
       wallMat, glassMat, doorMat, doorPanelMat, frameMat, hardwareMat, garageDoorMat, shadowGen, castShadow: wallOpacity >= 0.95,
-    }));
+    }, hasCustomModel);
+    if (meshes.length > 0) wallMeshesBySegmentId.set(seg.id, meshes);
+  });
 
   // --- Mái nhà ---
   const shouldShowRoof = showRoof && (floorFilter === 'all' || floorFilter === topFloor);
@@ -218,21 +232,35 @@ export function buildHouseScene(params: BuildHouseSceneParams): BuiltHouseScene 
     shadowGen.addShadowCaster(roof);
   }
 
-  // --- Click chọn nội thất trực tiếp trong khung 3D để sửa (POINTERTAP phân biệt với thao tác kéo xoay camera) ---
+  // --- Click chọn nội thất/tường-cửa trực tiếp trong khung 3D để sửa (POINTERTAP phân biệt với thao tác kéo xoay camera) ---
   // Bỏ qua khi đang ở chế độ tham quan (walkthrough) — lúc đó click dùng để di chuyển/nhìn quanh,
-  // không phải để chọn nội thất.
+  // không phải để chọn nội thất/tường.
   scene.onPointerObservable.add((pointerInfo) => {
     if (pointerInfo.type !== PointerEventTypes.POINTERTAP) return;
     if (isWalkthroughActive()) return;
     const pickInfo = pointerInfo.pickInfo;
     if (!pickInfo || !pickInfo.hit || !pickInfo.pickedMesh) {
       onSelectFurniture(null);
+      onSelectWallSegment(null);
       return;
     }
-    onSelectFurniture(findFurnitureId(pickInfo.pickedMesh));
+    const furnitureId = findFurnitureId(pickInfo.pickedMesh);
+    if (furnitureId) {
+      onSelectFurniture(furnitureId);
+      onSelectWallSegment(null);
+      return;
+    }
+    const wallSegmentId = findWallSegmentId(pickInfo.pickedMesh);
+    if (wallSegmentId) {
+      onSelectWallSegment(wallSegmentId);
+      onSelectFurniture(null);
+      return;
+    }
+    onSelectFurniture(null);
+    onSelectWallSegment(null);
   });
 
   engine.runRenderLoop(() => scene.render());
 
-  return { engine, scene, camera, shadowGen, highlightLayer };
+  return { engine, scene, camera, shadowGen, highlightLayer, wallMeshesBySegmentId, visibleWallSegments };
 }

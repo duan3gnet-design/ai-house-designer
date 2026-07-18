@@ -1,4 +1,6 @@
-import type { FloorFilter, FloorPlan, RoomType } from './types';
+import type { FloorFilter, FloorPlan, OpeningOverride, OpeningType, RoomType } from './types';
+
+export type { OpeningType };
 
 // ---------- Hằng số kích thước dùng chung cho renderer 3D ----------
 export const WALL_THICKNESS = 0.15;
@@ -25,8 +27,6 @@ export const BATH_WINDOW_TOP_HEIGHT = 2.1;
 export const GARAGE_DOOR_TOP_HEIGHT = WALL_HEIGHT - 0.3;
 
 const HABITABLE_TYPES = new Set<RoomType>(['living_room', 'bedroom', 'kitchen', 'dining_room', 'worship_room']);
-
-export type OpeningType = 'door' | 'window' | 'garage_door';
 
 export interface WallOpening {
   type: OpeningType;
@@ -99,6 +99,7 @@ export function buildHouseGeometry(plan: FloorPlan): HouseGeometry {
   });
 
   assignOpenings(wallSegments);
+  applyOpeningOverrides(wallSegments, plan.openingOverrides);
 
   return { floorsList, landWidth: plan.landWidth, landLength: plan.landLength, wallSegments, roomSlabs };
 }
@@ -245,6 +246,41 @@ function assignOpenings(wallSegments: WallSegment3D[]): void {
     // Tường trong nhà: luôn mở cửa thông phòng
     const w = Math.min(0.9, length * 0.6);
     seg.opening = { type: 'door', offset: (length - w) / 2, width: w, sillHeight: 0, topHeight: DOOR_HEIGHT };
+  });
+}
+
+/**
+ * Áp các tùy chỉnh của người dùng (nếu có) lên kết quả tự động sinh ở trên — cho phép xóa 1 lỗ
+ * mở đang có, đổi loại/kích thước/vị trí 1 lỗ mở, hoặc thêm mới 1 lỗ mở vào đoạn tường đang
+ * không có cửa/cửa sổ. Chỉ đổi những đoạn tường có override tương ứng (khoá theo id), các đoạn
+ * khác giữ nguyên kết quả tự động sinh.
+ */
+function applyOpeningOverrides(wallSegments: WallSegment3D[], overrides?: Record<string, OpeningOverride>): void {
+  if (!overrides) return;
+  wallSegments.forEach((seg) => {
+    const override = overrides[seg.id];
+    if (!override) return;
+
+    if (override.removed) {
+      seg.opening = undefined;
+      return;
+    }
+
+    const length = segmentLength(seg);
+    const base: WallOpening = seg.opening ?? {
+      type: 'door',
+      offset: Math.max(0, (length - 0.9) / 2),
+      width: Math.min(0.9, length),
+      sillHeight: 0,
+      topHeight: DOOR_HEIGHT,
+    };
+    seg.opening = {
+      type: override.type ?? base.type,
+      offset: override.offset ?? base.offset,
+      width: override.width ?? base.width,
+      sillHeight: override.sillHeight ?? base.sillHeight,
+      topHeight: override.topHeight ?? base.topHeight,
+    };
   });
 }
 
