@@ -2,8 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { buildSystemPrompt, buildUserPrompt } from '../src/shared/promptBuilder';
 import { layoutFloorsWithStairColumn } from '../src/shared/layoutEngine';
 import { generateFurniture } from '../src/shared/furnitureLayout';
+import { generateWallAndOpeningElements } from '../src/shared/designElements';
 import { DEFAULT_MATERIALS } from '../src/shared/materials';
-import type { FloorPlan, FloorPlanRequest, RoomSpec, RoomType } from '../src/shared/types';
+import type { DesignElement, FloorPlan, FloorPlanRequest, RoomSpec, RoomType } from '../src/shared/types';
 
 const GROQ_ENDPOINT = 'https://api.groq.com/openai/v1/chat/completions';
 
@@ -101,6 +102,12 @@ function normalizeFloorPlan(raw: any, request: FloorPlanRequest): FloorPlan {
   // Bước 3: tự động bố trí nội thất (giường, sofa, tivi, bồn tắm, bể cá, cây cảnh, đèn...) theo từng phòng
   const furniture = generateFurniture(rooms);
 
+  // Bước 4: sinh tường + cửa ra vào/cửa sổ từ bố cục phòng — MỘT LẦN duy nhất lúc tạo thiết kế;
+  // từ đây về sau tường/cửa là các bộ phận thiết kế độc lập, lưu lại và chỉnh sửa riêng lẻ được,
+  // không tính lại từ đầu mỗi lần mở thiết kế.
+  const wallsAndOpenings = generateWallAndOpeningElements(rooms);
+  const elements: DesignElement[] = [...wallsAndOpenings, ...furniture];
+
   return {
     id: randomUUID(),
     createdAt: new Date().toISOString(),
@@ -117,7 +124,7 @@ function normalizeFloorPlan(raw: any, request: FloorPlanRequest): FloorPlan {
     designNotes: typeof raw?.designNotes === 'string' ? raw.designNotes : '',
     rawRequest: request,
     materials: { ...DEFAULT_MATERIALS },
-    furniture,
+    elements,
   };
 }
 

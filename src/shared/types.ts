@@ -67,8 +67,10 @@ export type FurnitureType =
   | 'car'
   | 'storage_shelf';
 
+/** Bộ phận thiết kế: nội thất. Là 1 trong 3 kiểu con của DesignElement (xem bên dưới). */
 export interface FurnitureItem {
   id: string;
+  kind: 'furniture';
   type: FurnitureType;
   /** id của phòng chứa món đồ này */
   roomId: string;
@@ -90,6 +92,45 @@ export interface FurnitureItem {
   customModelDataUrl?: string;
 }
 
+/** Bộ phận thiết kế: 1 đoạn tường đặc, không mang thông tin lỗ mở — cửa/cửa sổ là bộ phận
+ *  ĐỘC LẬP (xem OpeningElement), không còn "cắt lỗ" vào tường lúc dựng hình nữa. Khoảng trống
+ *  nơi có cửa/cửa sổ đơn giản là không có đoạn tường nào ở đó. */
+export interface WallElement {
+  id: string;
+  kind: 'wall';
+  floor: number;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+}
+
+export type OpeningType = 'door' | 'window' | 'garage_door';
+
+/** Bộ phận thiết kế: cửa ra vào / cửa sổ / cửa gara — vị trí (x, y, góc xoay) độc lập, không
+ *  ràng buộc với bất kỳ đoạn tường nào; tự dựng đủ khung/đà/bậu + kính hoặc cánh cửa. */
+export interface OpeningElement {
+  id: string;
+  kind: OpeningType;
+  floor: number;
+  /** Tâm lỗ mở theo trục X (mét) */
+  x: number;
+  /** Tâm lỗ mở theo trục Y */
+  y: number;
+  /** Góc xoay quanh trục đứng, tính bằng độ (theo hướng đoạn tường lúc sinh ra) */
+  rotationDeg: number;
+  width: number;
+  sillHeight: number;
+  topHeight: number;
+  /** Model 3D thật (.glb, dạng data URL) thay cho hình khối thủ tục mặc định */
+  customModelDataUrl?: string;
+}
+
+/** 1 bộ phận bất kỳ của thiết kế 3D: tường, cửa/cửa sổ, hoặc nội thất — phân biệt bằng `kind`.
+ *  Mỗi khi sửa 1 bộ phận, chỉ đúng bộ phận đó được dựng lại trong khung 3D (xem
+ *  hooks/useDesignElementsSync.ts), không đụng tới các bộ phận khác. */
+export type DesignElement = FurnitureItem | WallElement | OpeningElement;
+
 export interface FloorPlan {
   id: string;
   createdAt: string;
@@ -105,11 +146,10 @@ export interface FloorPlan {
   rawRequest: FloorPlanRequest;
   /** Vật liệu, hoạ tiết, màu sơn tường/nền/trần/cửa/cửa sổ áp dụng cho phối cảnh 3D */
   materials: HouseMaterials;
-  /** Nội thất (giường, sofa, tivi, bồn tắm, bể cá, cây cảnh, đèn...) tự sinh theo từng phòng */
-  furniture: FurnitureItem[];
-  /** Tùy chỉnh do người dùng thực hiện cho cửa ra vào/cửa sổ/cửa gara — ghi đè lên kết quả tự
-   *  động sinh theo bố cục phòng. Khoá theo id đoạn tường (xem shared/houseGeometry.ts). */
-  openingOverrides?: Record<string, OpeningOverride>;
+  /** Toàn bộ bộ phận thiết kế 3D: tường + cửa ra vào/cửa sổ + nội thất, sinh 1 lần khi tạo thiết
+   *  kế (tường/cửa theo bố cục phòng, nội thất theo từng loại phòng) rồi lưu lại — không tính
+   *  lại từ đầu mỗi lần render. */
+  elements: DesignElement[];
 }
 
 export interface FloorPlanSummary {
@@ -151,22 +191,3 @@ export type { HouseMaterials } from './materials';
 
 /** Bộ lọc tầng hiển thị trong khung 3D: 'all' = tất cả tầng xếp chồng lên nhau, số = chỉ 1 tầng đó */
 export type FloorFilter = 'all' | number;
-
-export type OpeningType = 'door' | 'window' | 'garage_door';
-
-/** Tùy chỉnh do người dùng thực hiện cho 1 lỗ mở (cửa ra vào/cửa sổ/cửa gara) trên 1 đoạn
- *  tường cụ thể — ghi đè lên kết quả tự động sinh theo bố cục phòng. Mỗi đoạn tường tối đa 1
- *  lỗ mở. */
-export interface OpeningOverride {
-  /** true = ẩn hẳn lỗ mở này (dù mặc định tự sinh có cửa/cửa sổ ở đây) */
-  removed?: boolean;
-  type?: OpeningType;
-  /** Vị trí bắt đầu lỗ mở, đo dọc theo tường (m) */
-  offset?: number;
-  width?: number;
-  sillHeight?: number;
-  topHeight?: number;
-  /** Model 3D thật (.glb, dạng data URL) thay cho hình khối thủ tục mặc định cho cửa/cửa sổ này */
-  customModelDataUrl?: string;
-}
-

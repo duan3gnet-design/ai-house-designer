@@ -6,7 +6,6 @@ import {
   DirectionalLight,
   ShadowGenerator,
   MeshBuilder,
-  type Mesh,
   StandardMaterial,
   Color3,
   Color4,
@@ -15,7 +14,7 @@ import {
   PointerEventTypes,
 } from '@babylonjs/core';
 import type { FloorFilter, FloorPlan } from '../shared/types';
-import { buildHouseGeometry, SLAB_THICKNESS, FLOOR_STEP, computeFloorLayout, type WallSegment3D } from '../shared/houseGeometry';
+import { SLAB_THICKNESS, FLOOR_STEP, computeFloorLayout, computeRoomSlabs } from '../shared/houseGeometry';
 import {
   createWallMaterial,
   createFloorMaterial,
@@ -27,8 +26,7 @@ import {
   createHardwareMaterial,
   createGarageDoorMaterial,
 } from './materialFactory';
-import { findFurnitureId } from './furnitureFactory';
-import { buildWallSegment, findWallSegmentId, SEAM_GAP } from './wallBuilder';
+import { findElementId } from './elementPicking';
 
 const CEILING_THICKNESS = 0.08;
 
@@ -41,6 +39,22 @@ export interface SavedCameraState {
   targetZ: number;
 }
 
+/** Vật liệu dùng chung cho tường + cửa ra vào/cửa sổ — tạo 1 lần ở đây, dùng lại khi
+ *  hooks/useDesignElementsSync.ts dựng từng WallElement/OpeningElement riêng lẻ. */
+export interface SceneMaterials {
+  wallMat: StandardMaterial;
+  floorMat: StandardMaterial;
+  ceilingMat: StandardMaterial;
+  doorMat: StandardMaterial;
+  doorPanelMat: StandardMaterial;
+  frameMat: StandardMaterial;
+  glassMat: StandardMaterial;
+  hardwareMat: StandardMaterial;
+  garageDoorMat: StandardMaterial;
+  /** true nếu tường đủ đặc (không trong suốt) để đổ bóng — tránh bóng kỳ lạ xuyên qua tường mờ */
+  castShadow: boolean;
+}
+
 export interface BuildHouseSceneParams {
   canvas: HTMLCanvasElement;
   plan: FloorPlan;
@@ -51,12 +65,10 @@ export interface BuildHouseSceneParams {
   wallOpacity: number;
   /** Góc nhìn camera muốn khôi phục lại (cùng thiết kế, chỉ đổi cấu hình hiển thị) — null nếu dùng góc mặc định */
   savedCameraState: SavedCameraState | null;
-  /** Gọi khi người dùng click chọn (hoặc bỏ chọn) 1 món nội thất trực tiếp trong khung 3D */
-  onSelectFurniture: (id: string | null) => void;
-  /** Gọi khi người dùng click chọn (hoặc bỏ chọn) 1 đoạn tường/cửa ra vào/cửa sổ trực tiếp trong
-   *  khung 3D — tham số là id đoạn tường (WallSegment3D.id) */
-  onSelectWallSegment: (wallSegmentId: string | null) => void;
-  /** Đọc giá trị mới nhất mà không cần dựng lại scene — dùng để bỏ qua việc chọn nội thất bằng
+  /** Gọi khi người dùng click chọn (hoặc bỏ chọn) 1 bộ phận thiết kế (tường/cửa/nội thất) trực
+   *  tiếp trong khung 3D */
+  onSelectElement: (elementId: string | null) => void;
+  /** Đọc giá trị mới nhất mà không cần dựng lại scene — dùng để bỏ qua việc chọn bộ phận bằng
    *  click khi đang ở chế độ tham quan nhà (camera đổi mục đích cho click) */
   isWalkthroughActive: () => boolean;
 }
@@ -67,39 +79,36 @@ export interface BuiltHouseScene {
   camera: ArcRotateCamera;
   shadowGen: ShadowGenerator;
   highlightLayer: HighlightLayer;
-  /** Mesh của từng đoạn tường (gồm cả cửa/cửa sổ trên đó, nếu có), khoá theo id đoạn tường —
-   *  dùng để tô viền sáng khi đoạn tường đó được chọn. */
-  wallMeshesBySegmentId: Map<string, Mesh[]>;
-  /** Toàn bộ đoạn tường đang hiển thị (đã áp override của người dùng) — dùng để nạp model 3D
-   *  tùy chỉnh cho cửa/cửa sổ (xem hooks/useOpeningModels.ts) */
-  visibleWallSegments: WallSegment3D[];
+  materials: SceneMaterials;
 }
 
 /**
- * Dựng toàn bộ kiến trúc (tường, sàn, trần, mái), vật liệu, ánh sáng và camera phối cảnh cho 1
- * thiết kế. Đây là phần "nặng" nhất của khung nhìn 3D — tách riêng khỏi HouseView3D.tsx để component
- * chỉ còn lo phần vòng đời React (effect, ref, cleanup), còn hàm này thuần Babylon nên dễ đọc và
- * kiểm thử độc lập hơn.
+ * Dựng "khung xương" của phối cảnh 3D: camera, ánh sáng, vật liệu, sân/nền đất, sàn từng phòng,
+ * trần, mái. KHÔNG còn dựng tường/cửa/nội thất ở đây nữa — những thứ đó giờ là các bộ phận thiết
+ * kế độc lập (plan.elements), được dựng/dựng lại riêng lẻ bởi hooks/useDesignElementsSync.ts.
+ * Nhờ vậy sửa 1 bộ phận (đổi vị trí 1 cái cửa, kéo lại 1 món nội thất...) không còn làm dựng lại
+ * toàn bộ khung xương nặng nề này nữa — chỉ khi đổi bố cục phòng/tầng/vật liệu/mái/trần/độ trong
+ * suốt tường mới cần.
  */
 export function buildHouseScene(params: BuildHouseSceneParams): BuiltHouseScene {
   const {
     canvas, plan, allFloors, floorFilter, showRoof, showCeiling, wallOpacity,
-    savedCameraState, onSelectFurniture, onSelectWallSegment, isWalkthroughActive,
+    savedCameraState, onSelectElement, isWalkthroughActive,
   } = params;
 
   const engine = new Engine(canvas, true, { preserveDrawingBuffer: true, stencil: true });
   const scene = new Scene(engine);
   scene.clearColor = new Color4(0.75, 0.86, 0.96, 1);
 
-  // Nhiều nội thất GLB (Hyper3D Rodin, Blender, Sketchfab...) dùng vật liệu PBR theo chuẩn glTF,
-  // cần có environment texture để tính phản xạ/ánh sáng môi trường — nếu thiếu, vật liệu PBR
-  // (đặc biệt phần metallic) sẽ bị tối/xám, nhìn như mất màu so với ảnh gốc. Chỉ tạo environment
-  // để chiếu sáng, không thêm skybox/ground để không đụng tới hình ảnh sân/trời đã tự dựng bên dưới.
+  // Nhiều nội thất/cửa GLB (Hyper3D Rodin, Blender, Sketchfab...) dùng vật liệu PBR theo chuẩn
+  // glTF, cần có environment texture để tính phản xạ/ánh sáng môi trường — nếu thiếu, vật liệu
+  // PBR (đặc biệt phần metallic) sẽ bị tối/xám. Chỉ tạo environment để chiếu sáng, không thêm
+  // skybox/ground để không đụng tới hình ảnh sân/trời đã tự dựng bên dưới.
   scene.createDefaultEnvironment({ createSkybox: false, createGround: false });
 
-  const highlightLayer = new HighlightLayer('furnitureHighlight', scene);
+  const highlightLayer = new HighlightLayer('elementHighlight', scene);
 
-  const geometry = buildHouseGeometry(plan);
+  const roomSlabs = computeRoomSlabs(plan);
   const topFloor = allFloors[allFloors.length - 1];
   const { visibleFloors, floorY } = computeFloorLayout(allFloors, floorFilter);
   const numVisibleLevels = floorFilter === 'all' ? allFloors.length : 1;
@@ -175,7 +184,7 @@ export function buildHouseScene(params: BuildHouseSceneParams): BuiltHouseScene 
   ground.checkCollisions = true;
 
   // --- Sàn từng phòng (chỉ các tầng đang hiển thị), dùng chung 1 vật liệu nền theo lựa chọn ---
-  geometry.roomSlabs
+  roomSlabs
     .filter((slab) => visibleFloors.includes(slab.floor))
     .forEach((slab) => {
       const y = floorY(slab.floor);
@@ -207,17 +216,6 @@ export function buildHouseScene(params: BuildHouseSceneParams): BuiltHouseScene 
     });
   }
 
-  // --- Tường, có khoét lỗ cửa ra vào / cửa sổ nếu có ---
-  const wallMeshesBySegmentId = new Map<string, Mesh[]>();
-  const visibleWallSegments = geometry.wallSegments.filter((seg) => visibleFloors.includes(seg.floor));
-  visibleWallSegments.forEach((seg) => {
-    const hasCustomModel = !!plan.openingOverrides?.[seg.id]?.customModelDataUrl && !!seg.opening;
-    const meshes = buildWallSegment(scene, seg, floorY(seg.floor), {
-      wallMat, glassMat, doorMat, doorPanelMat, frameMat, hardwareMat, garageDoorMat, shadowGen, castShadow: wallOpacity >= 0.95,
-    }, hasCustomModel);
-    if (meshes.length > 0) wallMeshesBySegmentId.set(seg.id, meshes);
-  });
-
   // --- Mái nhà ---
   const shouldShowRoof = showRoof && (floorFilter === 'all' || floorFilter === topFloor);
   if (shouldShowRoof) {
@@ -227,40 +225,33 @@ export function buildHouseScene(params: BuildHouseSceneParams): BuiltHouseScene 
       depth: plan.landLength + 0.6,
       height: 0.25,
     }, scene);
-    roof.position.set(centerX, roofY + 0.125 + SEAM_GAP, centerZ);
+    roof.position.set(centerX, roofY + 0.125 + 0.004, centerZ);
     roof.material = roofMat;
     shadowGen.addShadowCaster(roof);
   }
 
-  // --- Click chọn nội thất/tường-cửa trực tiếp trong khung 3D để sửa (POINTERTAP phân biệt với thao tác kéo xoay camera) ---
+  // --- Click chọn 1 bộ phận thiết kế (tường/cửa/nội thất) trực tiếp trong khung 3D để sửa
+  // (POINTERTAP phân biệt với thao tác kéo xoay camera) ---
   // Bỏ qua khi đang ở chế độ tham quan (walkthrough) — lúc đó click dùng để di chuyển/nhìn quanh,
-  // không phải để chọn nội thất/tường.
+  // không phải để chọn bộ phận.
   scene.onPointerObservable.add((pointerInfo) => {
     if (pointerInfo.type !== PointerEventTypes.POINTERTAP) return;
     if (isWalkthroughActive()) return;
     const pickInfo = pointerInfo.pickInfo;
     if (!pickInfo || !pickInfo.hit || !pickInfo.pickedMesh) {
-      onSelectFurniture(null);
-      onSelectWallSegment(null);
+      onSelectElement(null);
       return;
     }
-    const furnitureId = findFurnitureId(pickInfo.pickedMesh);
-    if (furnitureId) {
-      onSelectFurniture(furnitureId);
-      onSelectWallSegment(null);
-      return;
-    }
-    const wallSegmentId = findWallSegmentId(pickInfo.pickedMesh);
-    if (wallSegmentId) {
-      onSelectWallSegment(wallSegmentId);
-      onSelectFurniture(null);
-      return;
-    }
-    onSelectFurniture(null);
-    onSelectWallSegment(null);
+    onSelectElement(findElementId(pickInfo.pickedMesh));
   });
 
   engine.runRenderLoop(() => scene.render());
 
-  return { engine, scene, camera, shadowGen, highlightLayer, wallMeshesBySegmentId, visibleWallSegments };
+  return {
+    engine, scene, camera, shadowGen, highlightLayer,
+    materials: {
+      wallMat, floorMat, ceilingMat, doorMat, doorPanelMat, frameMat, glassMat, hardwareMat, garageDoorMat,
+      castShadow: wallOpacity >= 0.95,
+    },
+  };
 }

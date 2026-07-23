@@ -1,4 +1,4 @@
-import { Color3, MeshBuilder, Scene, StandardMaterial, Texture, TransformNode, type AbstractMesh, type Node } from '@babylonjs/core';
+import { Color3, MeshBuilder, Scene, StandardMaterial, Texture, TransformNode } from '@babylonjs/core';
 import '@babylonjs/loaders/glTF';
 import type { FurnitureItem } from '../shared/types';
 import { loadCustomModel } from './customModelLoader';
@@ -27,18 +27,6 @@ export function clearFurnitureMaterialCache(): void {
   textureMaterialCache.clear();
 }
 
-/** Đi ngược lên chuỗi cha của 1 mesh để tìm TransformNode gốc có gắn metadata.furnitureId, dùng khi
- *  người dùng click chọn 1 món nội thất trực tiếp trong khung 3D. */
-export function findFurnitureId(mesh: AbstractMesh): string | null {
-  let node: Node | null = mesh;
-  while (node) {
-    const meta = (node as { metadata?: { furnitureId?: string } }).metadata;
-    if (meta?.furnitureId) return meta.furnitureId;
-    node = node.parent;
-  }
-  return null;
-}
-
 /** Tạo (hoặc lấy từ cache) 1 material dùng ảnh quét từ ngoài (data URL) làm diffuse texture */
 function getFurnitureTextureMaterial(scene: Scene, dataUrl: string): StandardMaterial {
   const cached = textureMaterialCache.get(dataUrl);
@@ -63,7 +51,7 @@ export function buildFurnitureItem(scene: Scene, item: FurnitureItem, baseY: num
   root.position.set(item.x, baseY, item.y);
   root.rotation.y = (item.rotationDeg * Math.PI) / 180;
   // Gắn metadata để nhận diện món đồ khi người dùng click chọn trực tiếp trong khung 3D
-  root.metadata = { furnitureId: item.id };
+  root.metadata = { elementId: item.id, elementKind: 'furniture' };
 
   const w = item.width;
   const d = item.depth;
@@ -308,6 +296,6 @@ export async function loadCustomFurnitureModel(scene: Scene, item: FurnitureItem
     verticalAlign: 'floor',
     position: { x: item.x, y: baseY, z: item.y },
     rotationY: (item.rotationDeg * Math.PI) / 180,
-    metadata: { furnitureId: item.id },
+    metadata: { elementId: item.id, elementKind: 'furniture' },
   });
 }

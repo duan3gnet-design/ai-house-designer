@@ -37,7 +37,7 @@ function furnitureForRoom(room: RoomSpec): FurnitureItem[] {
 
   const push = (t: FurnitureType, px: number, py: number, w: number, d: number, h: number, rot = 0) => {
     const c = clampCenter(px, py, w, d, room);
-    items.push({ id: nextId(t), type: t, roomId, floor, x: c.x, y: c.y, width: w, depth: d, height: h, rotationDeg: rot });
+    items.push({ id: nextId(t), kind: 'furniture', type: t, roomId, floor, x: c.x, y: c.y, width: w, depth: d, height: h, rotationDeg: rot });
   };
 
   switch (type) {

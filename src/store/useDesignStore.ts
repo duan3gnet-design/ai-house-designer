@@ -1,5 +1,6 @@
 import { create } from 'zustand';
-import type { FloorPlan, FloorPlanRequest, FloorPlanSummary, HouseMaterials, FurnitureItem, OpeningOverride } from '../shared/types';
+import type { DesignElement, FloorPlan, FloorPlanRequest, FloorPlanSummary, FurnitureItem, HouseMaterials } from '../shared/types';
+import { generateWallAndOpeningElements } from '../shared/designElements';
 
 interface DesignState {
   currentPlan: FloorPlan | null;
@@ -16,13 +17,27 @@ interface DesignState {
   selectDesign: (id: string) => Promise<void>;
   removeDesign: (id: string) => Promise<void>;
   updateMaterials: (partial: Partial<HouseMaterials>) => Promise<void>;
-  updateFurnitureItem: (itemId: string, partial: Partial<FurnitureItem>) => Promise<void>;
-  removeFurnitureItem: (itemId: string) => Promise<void>;
-  /** Tạo/cập nhật tùy chỉnh cho cửa ra vào/cửa sổ trên 1 đoạn tường (khoá theo wallSegmentId) */
-  updateOpeningOverride: (wallSegmentId: string, patch: Partial<OpeningOverride>) => Promise<void>;
-  /** Xóa tùy chỉnh, quay về kết quả tự động sinh mặc định cho đoạn tường đó */
-  clearOpeningOverride: (wallSegmentId: string) => Promise<void>;
+  /** Cập nhật 1 bộ phận thiết kế bất kỳ (tường/cửa/nội thất), khoá theo id */
+  updateElement: (elementId: string, patch: Partial<DesignElement>) => Promise<void>;
+  /** Thêm 1 bộ phận thiết kế mới (ví dụ thêm cửa/cửa sổ vào 1 vị trí đang trống) */
+  addElement: (element: DesignElement) => Promise<void>;
+  /** Xóa 1 bộ phận thiết kế */
+  removeElement: (elementId: string) => Promise<void>;
   clearError: () => void;
+}
+
+/**
+ * Đảm bảo plan có `elements` (tường + cửa + nội thất) — dùng cho cả thiết kế mới tạo lẫn thiết
+ * kế cũ đã lưu trước khi có cơ chế này (chỉ có `rooms` + `furniture`, chưa có tường/cửa dưới
+ * dạng bộ phận độc lập). Nếu đã có `elements` thì giữ nguyên; nếu chưa, tự sinh tường/cửa từ
+ * bố cục phòng + gắn `kind:'furniture'` cho nội thất cũ (nếu có).
+ */
+function ensureDesignElements(plan: FloorPlan): DesignElement[] {
+  if (plan.elements && plan.elements.length > 0) return plan.elements;
+  const wallsAndOpenings = generateWallAndOpeningElements(plan.rooms);
+  const legacyFurniture = (plan as unknown as { furniture?: FurnitureItem[] }).furniture ?? [];
+  const furniture: FurnitureItem[] = legacyFurniture.map((f) => ({ ...f, kind: 'furniture' as const }));
+  return [...wallsAndOpenings, ...furniture];
 }
 
 export const useDesignStore = create<DesignState>((set, get) => ({
@@ -48,8 +63,9 @@ export const useDesignStore = create<DesignState>((set, get) => ({
     set({ isGenerating: true, error: null });
     try {
       const plan = await window.api.generateFloorPlan(request);
-      await window.api.saveDesign(plan);
-      set({ currentPlan: plan, isGenerating: false });
+      const normalized: FloorPlan = { ...plan, elements: ensureDesignElements(plan) };
+      await window.api.saveDesign(normalized);
+      set({ currentPlan: normalized, isGenerating: false });
       await get().loadHistory();
     } catch (err) {
       set({
@@ -61,7 +77,16 @@ export const useDesignStore = create<DesignState>((set, get) => ({
 
   selectDesign: async (id) => {
     const plan = await window.api.getDesign(id);
-    if (plan) set({ currentPlan: plan });
+    if (!plan) return;
+    // Thiết kế cũ (trước khi có plan.elements) — tự sinh 1 lần rồi lưu lại luôn, để lần mở sau
+    // không cần sinh lại nữa.
+    if (!plan.elements || plan.elements.length === 0) {
+      const migrated: FloorPlan = { ...plan, elements: ensureDesignElements(plan) };
+      set({ currentPlan: migrated });
+      await window.api.saveDesign(migrated);
+      return;
+    }
+    set({ currentPlan: plan });
   },
 
   removeDesign: async (id) => {
@@ -78,49 +103,29 @@ export const useDesignStore = create<DesignState>((set, get) => ({
     await window.api.saveDesign(updated);
   },
 
-  updateFurnitureItem: async (itemId, partial) => {
+  updateElement: async (elementId, patch) => {
     const current = get().currentPlan;
     if (!current) return;
     const updated: FloorPlan = {
       ...current,
-      furniture: current.furniture.map((item) => (item.id === itemId ? { ...item, ...partial } : item)),
+      elements: current.elements.map((el) => (el.id === elementId ? ({ ...el, ...patch } as DesignElement) : el)),
     };
     set({ currentPlan: updated });
     await window.api.saveDesign(updated);
   },
 
-  removeFurnitureItem: async (itemId) => {
+  addElement: async (element) => {
     const current = get().currentPlan;
     if (!current) return;
-    const updated: FloorPlan = {
-      ...current,
-      furniture: current.furniture.filter((item) => item.id !== itemId),
-    };
+    const updated: FloorPlan = { ...current, elements: [...current.elements, element] };
     set({ currentPlan: updated });
     await window.api.saveDesign(updated);
   },
 
-  updateOpeningOverride: async (wallSegmentId, patch) => {
+  removeElement: async (elementId) => {
     const current = get().currentPlan;
     if (!current) return;
-    const existing = current.openingOverrides?.[wallSegmentId] ?? {};
-    const updated: FloorPlan = {
-      ...current,
-      openingOverrides: {
-        ...current.openingOverrides,
-        [wallSegmentId]: { ...existing, ...patch },
-      },
-    };
-    set({ currentPlan: updated });
-    await window.api.saveDesign(updated);
-  },
-
-  clearOpeningOverride: async (wallSegmentId) => {
-    const current = get().currentPlan;
-    if (!current?.openingOverrides?.[wallSegmentId]) return;
-    const nextOverrides = { ...current.openingOverrides };
-    delete nextOverrides[wallSegmentId];
-    const updated: FloorPlan = { ...current, openingOverrides: nextOverrides };
+    const updated: FloorPlan = { ...current, elements: current.elements.filter((el) => el.id !== elementId) };
     set({ currentPlan: updated });
     await window.api.saveDesign(updated);
   },

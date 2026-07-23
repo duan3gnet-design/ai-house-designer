@@ -1,7 +1,6 @@
-import { useMemo } from 'react';
 import { useDesignStore } from '../store/useDesignStore';
-import { buildHouseGeometry, DOOR_HEIGHT, WALL_HEIGHT, WINDOW_SILL_HEIGHT, WINDOW_TOP_HEIGHT } from '../shared/houseGeometry';
-import type { FloorPlan, OpeningType } from '../shared/types';
+import { WALL_HEIGHT } from '../shared/houseGeometry';
+import type { OpeningElement, OpeningType } from '../shared/types';
 import Model3DGenerator from './Model3DGenerator';
 
 const OPENING_TYPE_LABELS: Record<OpeningType, string> = {
@@ -10,152 +9,108 @@ const OPENING_TYPE_LABELS: Record<OpeningType, string> = {
   garage_door: 'Cửa gara',
 };
 
-interface WallOpeningEditPanelProps {
-  plan: FloorPlan;
-  wallSegmentId: string;
+interface OpeningEditPanelProps {
+  element: OpeningElement;
   onClose: () => void;
 }
 
-export default function WallOpeningEditPanel({ plan, wallSegmentId, onClose }: WallOpeningEditPanelProps) {
-  const updateOpeningOverride = useDesignStore((s) => s.updateOpeningOverride);
-  const clearOpeningOverride = useDesignStore((s) => s.clearOpeningOverride);
+/**
+ * Sửa 1 cửa ra vào/cửa sổ/cửa gara — giờ là bộ phận thiết kế ĐỘC LẬP (vị trí x/y/góc xoay riêng,
+ * không còn phụ thuộc vào bất kỳ đoạn tường nào), nên sửa ở đây chỉ dựng lại đúng bộ phận này
+ * (xem hooks/useDesignElementsSync.ts), không đụng tới tường hay các bộ phận khác.
+ */
+export default function WallOpeningEditPanel({ element, onClose }: OpeningEditPanelProps) {
+  const updateElement = useDesignStore((s) => s.updateElement);
+  const removeElement = useDesignStore((s) => s.removeElement);
 
-  // Đọc lại kết quả dựng tường mới nhất (đã áp override) để biết đoạn tường này hiện có cửa/cửa sổ
-  // gì, kích thước bao nhiêu — tính lại mỗi khi plan hoặc đoạn tường đang chọn thay đổi.
-  const segment = useMemo(
-    () => buildHouseGeometry(plan).wallSegments.find((s) => s.id === wallSegmentId) ?? null,
-    [plan, wallSegmentId],
-  );
-
-  if (!segment) {
-    return (
-      <div className="furniture-edit">
-        <p className="hint">Đoạn tường này không còn tồn tại (bố cục phòng đã thay đổi).</p>
-        <div className="furniture-edit-actions">
-          <button type="button" className="btn-secondary" onClick={onClose}>Đóng</button>
-        </div>
-      </div>
-    );
-  }
-
-  const length = Math.hypot(segment.x2 - segment.x1, segment.y2 - segment.y1);
-  const opening = segment.opening;
-  const hasOverride = !!plan.openingOverrides?.[wallSegmentId];
-
-  function handleAdd(type: OpeningType) {
-    if (type === 'window') {
-      const w = Math.min(1.2, length * 0.5);
-      updateOpeningOverride(wallSegmentId, {
-        removed: false, type: 'window', offset: Math.max(0, (length - w) / 2), width: w,
-        sillHeight: WINDOW_SILL_HEIGHT, topHeight: WINDOW_TOP_HEIGHT,
-      });
-    } else {
-      const w = Math.min(0.9, length * 0.6);
-      updateOpeningOverride(wallSegmentId, {
-        removed: false, type: 'door', offset: Math.max(0, (length - w) / 2), width: w,
-        sillHeight: 0, topHeight: DOOR_HEIGHT,
-      });
+  function handleDelete() {
+    if (window.confirm(`Xoá "${OPENING_TYPE_LABELS[element.kind]}" khỏi thiết kế?`)) {
+      removeElement(element.id);
+      onClose();
     }
   }
 
   return (
     <div className="furniture-edit">
-      <div className="furniture-edit-title">
-        {opening ? OPENING_TYPE_LABELS[opening.type] : 'Đoạn tường (chưa có cửa/cửa sổ)'}
+      <div className="furniture-edit-title">{OPENING_TYPE_LABELS[element.kind]}</div>
+
+      <label>
+        Loại
+        <select
+          value={element.kind}
+          onChange={(e) => updateElement(element.id, { kind: e.target.value as OpeningType })}
+        >
+          <option value="door">Cửa ra vào</option>
+          <option value="window">Cửa sổ</option>
+          <option value="garage_door">Cửa gara</option>
+        </select>
+      </label>
+
+      <div className="furniture-edit-row">
+        <label>
+          Vị trí X (m)
+          <input
+            type="number" step={0.1} value={roundDisplay(element.x)}
+            onChange={(e) => updateElement(element.id, { x: Number(e.target.value) })}
+          />
+        </label>
+        <label>
+          Vị trí Y (m)
+          <input
+            type="number" step={0.1} value={roundDisplay(element.y)}
+            onChange={(e) => updateElement(element.id, { y: Number(e.target.value) })}
+          />
+        </label>
       </div>
 
-      {opening ? (
-        <>
-          <label>
-            Loại
-            <select
-              value={opening.type}
-              onChange={(e) => updateOpeningOverride(wallSegmentId, { type: e.target.value as OpeningType })}
-            >
-              <option value="door">Cửa ra vào</option>
-              <option value="window">Cửa sổ</option>
-              <option value="garage_door">Cửa gara</option>
-            </select>
-          </label>
+      <label>
+        Góc xoay ({Math.round(element.rotationDeg)}°)
+        <input
+          type="range" min={0} max={359} step={1} value={((Math.round(element.rotationDeg) % 360) + 360) % 360}
+          onChange={(e) => updateElement(element.id, { rotationDeg: Number(e.target.value) })}
+        />
+      </label>
 
-          <div className="furniture-edit-row">
-            <label>
-              Chiều rộng (m)
-              <input
-                type="number" step={0.1} min={0.4} max={roundDisplay(length)}
-                value={roundDisplay(opening.width)}
-                onChange={(e) => updateOpeningOverride(wallSegmentId, { width: clampNum(Number(e.target.value), 0.4, length) })}
-              />
-            </label>
-            <label>
-              Vị trí dọc tường (m)
-              <input
-                type="number" step={0.1} min={0} max={roundDisplay(Math.max(0, length - opening.width))}
-                value={roundDisplay(opening.offset)}
-                onChange={(e) => updateOpeningOverride(wallSegmentId, {
-                  offset: clampNum(Number(e.target.value), 0, Math.max(0, length - opening.width)),
-                })}
-              />
-            </label>
-          </div>
-
-          <div className="furniture-edit-row">
-            {opening.type !== 'garage_door' && (
-              <label>
-                Độ cao bậu (m)
-                <input
-                  type="number" step={0.1} min={0} max={WALL_HEIGHT - 0.3}
-                  value={roundDisplay(opening.sillHeight)}
-                  onChange={(e) => updateOpeningOverride(wallSegmentId, {
-                    sillHeight: clampNum(Number(e.target.value), 0, WALL_HEIGHT - 0.3),
-                  })}
-                />
-              </label>
-            )}
-            <label>
-              Chiều cao đỉnh (m)
-              <input
-                type="number" step={0.1} min={opening.sillHeight + 0.4} max={WALL_HEIGHT}
-                value={roundDisplay(opening.topHeight)}
-                onChange={(e) => updateOpeningOverride(wallSegmentId, {
-                  topHeight: clampNum(Number(e.target.value), opening.sillHeight + 0.4, WALL_HEIGHT),
-                })}
-              />
-            </label>
-          </div>
-
-          <div className="furniture-edit-actions">
-            <button type="button" className="btn-danger" onClick={() => updateOpeningOverride(wallSegmentId, { removed: true })}>
-              🗑 Xoá cửa/cửa sổ này
-            </button>
-            <button type="button" className="btn-secondary" onClick={onClose}>Xong</button>
-          </div>
-
-          <Model3DGenerator
-            itemId={wallSegmentId}
-            hasModel={!!plan.openingOverrides?.[wallSegmentId]?.customModelDataUrl}
-            onSelect={(dataUrl) => updateOpeningOverride(wallSegmentId, { customModelDataUrl: dataUrl })}
-            onRemove={() => updateOpeningOverride(wallSegmentId, { customModelDataUrl: undefined })}
+      <div className="furniture-edit-row">
+        <label>
+          Chiều rộng (m)
+          <input
+            type="number" step={0.1} min={0.4} max={4}
+            value={roundDisplay(element.width)}
+            onChange={(e) => updateElement(element.id, { width: clampNum(Number(e.target.value), 0.4, 4) })}
           />
-        </>
-      ) : (
-        <>
-          <p className="hint">Đoạn tường này hiện không có cửa ra vào hay cửa sổ.</p>
-          <div className="furniture-edit-row">
-            <button type="button" className="btn-primary" onClick={() => handleAdd('door')}>+ Thêm cửa ra vào</button>
-            <button type="button" className="btn-secondary" onClick={() => handleAdd('window')}>+ Thêm cửa sổ</button>
-          </div>
-          <div className="furniture-edit-actions">
-            <button type="button" className="btn-secondary" onClick={onClose}>Đóng</button>
-          </div>
-        </>
-      )}
+        </label>
+        {element.kind !== 'garage_door' && (
+          <label>
+            Độ cao bậu (m)
+            <input
+              type="number" step={0.1} min={0} max={WALL_HEIGHT - 0.3}
+              value={roundDisplay(element.sillHeight)}
+              onChange={(e) => updateElement(element.id, { sillHeight: clampNum(Number(e.target.value), 0, WALL_HEIGHT - 0.3) })}
+            />
+          </label>
+        )}
+        <label>
+          Chiều cao đỉnh (m)
+          <input
+            type="number" step={0.1} min={element.sillHeight + 0.4} max={WALL_HEIGHT}
+            value={roundDisplay(element.topHeight)}
+            onChange={(e) => updateElement(element.id, { topHeight: clampNum(Number(e.target.value), element.sillHeight + 0.4, WALL_HEIGHT) })}
+          />
+        </label>
+      </div>
 
-      {hasOverride && (
-        <button type="button" className="btn-secondary" onClick={() => clearOpeningOverride(wallSegmentId)}>
-          ↺ Khôi phục mặc định (bỏ tùy chỉnh)
-        </button>
-      )}
+      <Model3DGenerator
+        itemId={element.id}
+        hasModel={!!element.customModelDataUrl}
+        onSelect={(dataUrl) => updateElement(element.id, { customModelDataUrl: dataUrl })}
+        onRemove={() => updateElement(element.id, { customModelDataUrl: undefined })}
+      />
+
+      <div className="furniture-edit-actions">
+        <button type="button" className="btn-danger" onClick={handleDelete}>🗑 Xoá cửa/cửa sổ này</button>
+        <button type="button" className="btn-secondary" onClick={onClose}>Xong</button>
+      </div>
     </div>
   );
 }

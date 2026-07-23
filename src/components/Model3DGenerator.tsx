@@ -5,26 +5,18 @@ import Model3DLibraryModal from './Model3DLibraryModal';
 interface Model3DGeneratorProps {
   itemId: string;
   hasModel: boolean;
-  /** Ghi đè cách áp model đã chọn — mặc định gọi updateFurnitureItem(itemId, ...) cho nội thất.
-   *  Truyền vào khi dùng cho đối tượng khác (ví dụ cửa ra vào/cửa sổ). */
-  onSelect?: (dataUrl: string) => void;
-  /** Ghi đè cách bỏ model — mặc định gọi updateFurnitureItem(itemId, { customModelDataUrl: undefined }) */
-  onRemove?: () => void;
+  /** Gọi khi người dùng chọn xong 1 model từ thư viện */
+  onSelect: (dataUrl: string) => void;
+  /** Gọi khi người dùng bỏ model, quay lại hình khối mặc định */
+  onRemove: () => void;
 }
 
 export default function Model3DGenerator({ itemId, hasModel, onSelect, onRemove }: Model3DGeneratorProps) {
-  const updateFurnitureItem = useDesignStore((s) => s.updateFurnitureItem);
   const hasHyper3dApiKey = useDesignStore((s) => s.hasHyper3dApiKey);
   const [showLibrary, setShowLibrary] = useState(false);
 
-  function removeModel() {
-    if (onRemove) onRemove();
-    else updateFurnitureItem(itemId, { customModelDataUrl: undefined });
-  }
-
   function handleSelect(dataUrl: string) {
-    if (onSelect) onSelect(dataUrl);
-    else updateFurnitureItem(itemId, { customModelDataUrl: dataUrl });
+    onSelect(dataUrl);
     setShowLibrary(false);
   }
 
@@ -39,7 +31,7 @@ export default function Model3DGenerator({ itemId, hasModel, onSelect, onRemove 
           🧊 Chọn model
         </button>
         {hasModel && (
-          <button type="button" className="btn-delete" title="Bỏ model, dùng lại hình khối mặc định" onClick={removeModel}>
+          <button type="button" className="btn-delete" title="Bỏ model, dùng lại hình khối mặc định" onClick={onRemove}>
             ✕
           </button>
         )}

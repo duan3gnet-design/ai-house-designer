@@ -28,14 +28,14 @@ const FURNITURE_LABELS: Record<string, string> = {
 };
 
 export default function FurnitureEditPanel({ item, onClose }: { item: FurnitureItem; onClose: () => void }) {
-  const updateFurnitureItem = useDesignStore((s) => s.updateFurnitureItem);
-  const removeFurnitureItem = useDesignStore((s) => s.removeFurnitureItem);
+  const updateElement = useDesignStore((s) => s.updateElement);
+  const removeElement = useDesignStore((s) => s.removeElement);
   const [showPicker, setShowPicker] = useState(false);
 
   function handleDelete() {
     const label = FURNITURE_LABELS[item.type] ?? item.type;
     if (window.confirm(`Xoá "${label}" khỏi thiết kế?`)) {
-      removeFurnitureItem(item.id);
+      removeElement(item.id);
       onClose();
     }
   }
@@ -49,14 +49,14 @@ export default function FurnitureEditPanel({ item, onClose }: { item: FurnitureI
           Vị trí X (m)
           <input
             type="number" step={0.1} value={roundDisplay(item.x)}
-            onChange={(e) => updateFurnitureItem(item.id, { x: Number(e.target.value) })}
+            onChange={(e) => updateElement(item.id, { x: Number(e.target.value) })}
           />
         </label>
         <label>
           Vị trí Y (m)
           <input
             type="number" step={0.1} value={roundDisplay(item.y)}
-            onChange={(e) => updateFurnitureItem(item.id, { y: Number(e.target.value) })}
+            onChange={(e) => updateElement(item.id, { y: Number(e.target.value) })}
           />
         </label>
       </div>
@@ -65,7 +65,7 @@ export default function FurnitureEditPanel({ item, onClose }: { item: FurnitureI
         Góc xoay ({Math.round(item.rotationDeg)}°)
         <input
           type="range" min={0} max={359} step={1} value={item.rotationDeg}
-          onChange={(e) => updateFurnitureItem(item.id, { rotationDeg: Number(e.target.value) })}
+          onChange={(e) => updateElement(item.id, { rotationDeg: Number(e.target.value) })}
         />
       </label>
 
@@ -74,21 +74,21 @@ export default function FurnitureEditPanel({ item, onClose }: { item: FurnitureI
           Rộng (m)
           <input
             type="number" step={0.05} min={0.1} value={roundDisplay(item.width)}
-            onChange={(e) => updateFurnitureItem(item.id, { width: Math.max(0.1, Number(e.target.value)) })}
+            onChange={(e) => updateElement(item.id, { width: Math.max(0.1, Number(e.target.value)) })}
           />
         </label>
         <label>
           Sâu (m)
           <input
             type="number" step={0.05} min={0.1} value={roundDisplay(item.depth)}
-            onChange={(e) => updateFurnitureItem(item.id, { depth: Math.max(0.1, Number(e.target.value)) })}
+            onChange={(e) => updateElement(item.id, { depth: Math.max(0.1, Number(e.target.value)) })}
           />
         </label>
         <label>
           Cao (m)
           <input
             type="number" step={0.05} min={0.1} value={roundDisplay(item.height)}
-            onChange={(e) => updateFurnitureItem(item.id, { height: Math.max(0.1, Number(e.target.value)) })}
+            onChange={(e) => updateElement(item.id, { height: Math.max(0.1, Number(e.target.value)) })}
           />
         </label>
       </div>
@@ -104,7 +104,7 @@ export default function FurnitureEditPanel({ item, onClose }: { item: FurnitureI
               <img src={item.customTextureDataUrl} alt="" className="texture-thumb" />
               <button
                 type="button" className="btn-delete" title="Bỏ ảnh, dùng lại vật liệu mặc định"
-                onClick={() => updateFurnitureItem(item.id, { customTextureDataUrl: undefined })}
+                onClick={() => updateElement(item.id, { customTextureDataUrl: undefined })}
               >
                 ✕
               </button>
@@ -113,7 +113,12 @@ export default function FurnitureEditPanel({ item, onClose }: { item: FurnitureI
         </div>
       </label>
 
-      <Model3DGenerator itemId={item.id} hasModel={!!item.customModelDataUrl} />
+      <Model3DGenerator
+        itemId={item.id}
+        hasModel={!!item.customModelDataUrl}
+        onSelect={(dataUrl) => updateElement(item.id, { customModelDataUrl: dataUrl })}
+        onRemove={() => updateElement(item.id, { customModelDataUrl: undefined })}
+      />
 
       <div className="furniture-edit-actions">
         <button type="button" className="btn-danger" onClick={handleDelete}>🗑 Xoá món đồ</button>
@@ -122,7 +127,7 @@ export default function FurnitureEditPanel({ item, onClose }: { item: FurnitureI
 
       {showPicker && (
         <ImageLibraryPicker
-          onPick={(dataUrl) => updateFurnitureItem(item.id, { customTextureDataUrl: dataUrl })}
+          onPick={(dataUrl) => updateElement(item.id, { customTextureDataUrl: dataUrl })}
           onClose={() => setShowPicker(false)}
         />
       )}
