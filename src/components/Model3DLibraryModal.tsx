@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import ImageLibraryPicker from './ImageLibraryPicker';
 import Model3DPreviewCanvas from './Model3DPreviewCanvas';
+import type { Model3DPreviewHandle } from './Model3DPreviewCanvas';
 import type { LibraryModelEntry } from '../shared/types';
 
 type Phase = 'idle' | 'submitting' | 'processing' | 'downloading' | 'error';
@@ -24,6 +25,7 @@ export default function Model3DLibraryModal({
   const [phase, setPhase] = useState<Phase>('idle');
   const [message, setMessage] = useState<string | null>(null);
   const unsubscribeRef = useRef<(() => void) | null>(null);
+  const previewRef = useRef<Model3DPreviewHandle>(null);
 
   useEffect(() => {
     refresh();
@@ -89,6 +91,22 @@ export default function Model3DLibraryModal({
     refresh();
   }
 
+  /** Model .glb tải tay (không qua AI) chưa có sẵn ảnh đại diện — nhận ảnh chụp nhanh từ khung xem
+   *  trước 3D (chỉ 1 lần cho mỗi model) rồi lưu lại để hiển thị trong danh sách chọn */
+  function handleThumbnailCaptured(id: string, thumbnailDataUrl: string) {
+    window.api.setModelThumbnail(id, thumbnailDataUrl).catch(() => {});
+    setModels((prev) => prev?.map((m) => (m.id === id ? { ...m, thumbnailDataUrl } : m)) ?? prev);
+  }
+
+  /** Bấm nút "Chụp lại ảnh đại diện": chụp đúng khung hình đang hiển thị (đúng góc xoay/zoom
+   *  người dùng đang đặt) rồi ghi đè lên ảnh đại diện hiện tại — không dựng lại camera nên
+   *  không bị reset về góc mặc định */
+  function handleRecapture() {
+    if (!previewModel) return;
+    const thumb = previewRef.current?.captureSnapshot();
+    if (thumb) handleThumbnailCaptured(previewModel.id, thumb);
+  }
+
   const isBusy = phase === 'submitting' || phase === 'processing' || phase === 'downloading';
   const previewModel = models?.find((m) => m.id === previewId) ?? null;
 
@@ -122,8 +140,15 @@ export default function Model3DLibraryModal({
               <div className="model3d-library-list">
                 {models.map((m) => (
                   <div key={m.id} className={`model3d-library-row${m.id === previewId ? ' active' : ''}`}>
-                    <button type="button" className="model3d-library-item" onClick={() => setPreviewId(m.id)}>
-                      🧊 {m.name}
+                    <button
+                      type="button" className="model3d-library-item" title={m.name}
+                      onClick={() => setPreviewId(m.id)}
+                    >
+                      {m.thumbnailDataUrl ? (
+                        <img src={m.thumbnailDataUrl} alt={m.name} className="model3d-library-thumb" />
+                      ) : (
+                        <span className="model3d-library-thumb model3d-library-thumb-placeholder">🧊</span>
+                      )}
                     </button>
                     <button
                       type="button" className="btn-delete" title="Xoá model khỏi thư viện"
@@ -140,10 +165,24 @@ export default function Model3DLibraryModal({
           <div className="model3d-library-col model3d-preview-col">
             {previewModel ? (
               <>
-                <Model3DPreviewCanvas dataUrl={previewModel.dataUrl} key={previewModel.id} />
-                <button type="button" className="btn-primary" onClick={() => onSelect(previewModel.dataUrl)}>
-                  ✅ Dùng model này
-                </button>
+                <Model3DPreviewCanvas
+                  ref={previewRef}
+                  dataUrl={previewModel.dataUrl}
+                  key={previewModel.id}
+                  onSnapshot={
+                    previewModel.thumbnailDataUrl
+                      ? undefined
+                      : (thumb) => handleThumbnailCaptured(previewModel.id, thumb)
+                  }
+                />
+                <div className="model3d-preview-actions">
+                  <button type="button" className="btn-primary" onClick={() => onSelect(previewModel.dataUrl)}>
+                    ✅ Dùng model này
+                  </button>
+                  <button type="button" className="btn-secondary" title="Chụp lại ảnh đại diện từ khung xem trước 3D" onClick={handleRecapture}>
+                    🔄 Chụp lại ảnh đại diện
+                  </button>
+                </div>
               </>
             ) : (
               <div className="model3d-preview-placeholder">Chọn 1 model bên trái để xem trước</div>

@@ -697,44 +697,78 @@ textarea {
 }
 
 .model3d-library-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  max-height: 260px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  max-height: 480px;
   overflow-y: auto;
+  padding-right: 2px;
 }
 
 .model3d-library-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+  position: relative;
 }
 
 .model3d-library-row.active .model3d-library-item {
   border-color: #2563eb;
-  background: #eff6ff;
-}
-
-.model3d-library-row .model3d-library-item {
-  flex: 1;
+  box-shadow: 0 0 0 2px #bfdbfe;
 }
 
 .model3d-library-item {
-  text-align: left;
-  padding: 8px 10px;
+  display: block;
+  width: 100%;
+  padding: 0;
   border-radius: 8px;
   border: 1px solid #e5e7eb;
   background: #fff;
   cursor: pointer;
-  font-size: 13px;
+  overflow: hidden;
 }
 
 .model3d-library-item:hover {
+  border-color: #93c5fd;
+}
+
+.model3d-library-thumb {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  display: block;
+}
+
+.model3d-library-thumb-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 40px;
   background: #f3f4f6;
+  color: #9ca3af;
+}
+
+.model3d-library-row .btn-delete {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: rgba(17, 24, 39, 0.65);
+  color: #fff;
+  font-size: 11px;
+  line-height: 1;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.model3d-library-row .btn-delete:hover {
+  background: #b91c1c;
+  color: #fff;
 }
 
 .model3d-library-modal {
-  width: 640px;
+  width: 760px;
   max-width: 94vw;
 }
 
@@ -753,6 +787,12 @@ textarea {
 
 .model3d-preview-col {
   align-items: stretch;
+}
+
+.model3d-preview-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 .model3d-preview-wrap {
@@ -1036,7 +1076,6 @@ th {
   background: #fff;
   border-radius: 12px;
   padding: 24px;
-  width: 420px;
   max-width: 90vw;
   display: flex;
   flex-direction: column;

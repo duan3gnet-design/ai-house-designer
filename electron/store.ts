@@ -225,17 +225,34 @@ export function listLibraryModels(): LibraryModelEntry[] {
   return readModelLibraryIndex().sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
 }
 
-export function addLibraryModel(name: string, dataUrl: string): LibraryModelEntry {
+export function addLibraryModel(name: string, dataUrl: string, thumbnailDataUrl?: string): LibraryModelEntry {
   const entries = readModelLibraryIndex();
   const base64Payload = dataUrl.split(',')[1] ?? dataUrl;
   const id = crypto.createHash('sha1').update(base64Payload).digest('hex');
   const existing = entries.find((e) => e.id === id);
-  if (existing) return existing;
+  if (existing) {
+    // Model đã có sẵn (trùng nội dung) nhưng chưa có ảnh đại diện thì bổ sung luôn
+    if (thumbnailDataUrl && !existing.thumbnailDataUrl) {
+      existing.thumbnailDataUrl = thumbnailDataUrl;
+      writeModelLibraryIndex(entries);
+    }
+    return existing;
+  }
 
-  const entry: LibraryModelEntry = { id, name, dataUrl, createdAt: new Date().toISOString() };
+  const entry: LibraryModelEntry = { id, name, dataUrl, thumbnailDataUrl, createdAt: new Date().toISOString() };
   entries.push(entry);
   writeModelLibraryIndex(entries);
   return entry;
+}
+
+/** Gán/cập nhật ảnh đại diện cho 1 model đã có trong thư viện (dùng khi ảnh chụp nhanh khung xem
+ *  trước 3D chỉ có được SAU khi model đã lưu, ví dụ với file .glb tải tay không có ảnh gốc) */
+export function setModelThumbnail(id: string, thumbnailDataUrl: string): void {
+  const entries = readModelLibraryIndex();
+  const entry = entries.find((e) => e.id === id);
+  if (!entry) return;
+  entry.thumbnailDataUrl = thumbnailDataUrl;
+  writeModelLibraryIndex(entries);
 }
 
 export function removeLibraryModel(id: string): void {

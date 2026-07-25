@@ -53,6 +53,11 @@ const api = {
   listLibraryModels: (): Promise<LibraryModelEntry[]> => ipcRenderer.invoke('library:listModels'),
   removeLibraryModel: (id: string): Promise<void> => ipcRenderer.invoke('library:removeModel', id),
 
+  /** Gán ảnh đại diện (data URL) cho 1 model trong thư viện — dùng khi model không có sẵn ảnh nguồn
+   *  (ví dụ file .glb tải tay), ảnh được chụp nhanh từ khung xem trước 3D ngay khi hiển thị lần đầu */
+  setModelThumbnail: (id: string, thumbnailDataUrl: string): Promise<boolean> =>
+    ipcRenderer.invoke('library:setModelThumbnail', id, thumbnailDataUrl),
+
   /** Mở hộp thoại chọn trực tiếp 1 file .glb có sẵn trên máy (không qua AI), tự động lưu vào thư viện model */
   selectGlbFile: (): Promise<LibraryModelEntry | null> => ipcRenderer.invoke('model3d:selectFile'),
 };

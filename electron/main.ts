@@ -119,13 +119,21 @@ function registerIpcHandlers() {
       const glbDataUrl = await generateGlbFromImage(apiKey, imageDataUrl, fileName, (progress) => {
         event.sender.send('model3d:progress', progress);
       });
-      return store.addLibraryModel(fileName, glbDataUrl);
+      // Ảnh nguồn dùng để dựng model làm luôn ảnh đại diện — không cần chụp thêm
+      return store.addLibraryModel(fileName, glbDataUrl, imageDataUrl);
     },
   );
 
   // Thư viện model 3D đã từng dựng — dùng lại không cần gọi API tạo mới (tốn thời gian/credit)
   ipcMain.handle('library:listModels', (): LibraryModelEntry[] => store.listLibraryModels());
   ipcMain.handle('library:removeModel', (_e, id: string) => store.removeLibraryModel(id));
+
+  // Gán ảnh đại diện (chụp nhanh khung xem trước 3D, sinh ra phía renderer) cho model không có
+  // sẵn ảnh nguồn — ví dụ file .glb tải trực tiếp từ máy, không qua AI nên không có ảnh gốc.
+  ipcMain.handle('library:setModelThumbnail', (_e, id: string, thumbnailDataUrl: string) => {
+    store.setModelThumbnail(id, thumbnailDataUrl);
+    return true;
+  });
 
   // Cho phép người dùng chọn trực tiếp 1 file .glb có sẵn trên máy (không cần qua AI dựng hình).
   // Đọc thẳng file thành base64, lưu vào thư viện model giống như model do AI tạo ra.

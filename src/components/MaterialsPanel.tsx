@@ -48,7 +48,7 @@ type PickerTarget = { kind: 'material'; field: TextureField } | { kind: 'furnitu
 export default function MaterialsPanel() {
   const currentPlan = useDesignStore((s) => s.currentPlan);
   const updateMaterials = useDesignStore((s) => s.updateMaterials);
-  const updateFurnitureItem = useDesignStore((s) => s.updateFurnitureItem);
+  const updateElement = useDesignStore((s) => s.updateElement);
   const [pickerTarget, setPickerTarget] = useState<PickerTarget | null>(null);
 
   if (!currentPlan) return null;
@@ -59,7 +59,7 @@ export default function MaterialsPanel() {
     if (pickerTarget.kind === 'material') {
       updateMaterials({ [pickerTarget.field]: dataUrl } as Partial<HouseMaterials>);
     } else {
-      updateFurnitureItem(pickerTarget.itemId, { customTextureDataUrl: dataUrl });
+      updateElement(pickerTarget.itemId, { customTextureDataUrl: dataUrl });
     }
   }
 

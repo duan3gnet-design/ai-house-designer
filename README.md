@@ -17,8 +17,13 @@ bằng từ mô tả (Groq API), xem phối cảnh 3D thời gian thực (Babylo
 - Sơ đồ mặt bằng 2D (SVG), xem theo từng tầng.
 - Phối cảnh 3D thời gian thực bằng Babylon.js: xoay/zoom camera, bật/tắt mái, trần, nội
   thất, lọc theo từng tầng, chỉnh độ trong suốt tường để xem xuyên qua.
-- Nhà được dựng thủ tục (procedural): tường, sàn, trần, mái, cửa ra vào, cửa sổ (kèm khung/
-  kính), tự động khoét lỗ mở theo vị trí khai báo trong mặt bằng.
+- **Kiến trúc được mô hình hóa bằng các "bộ phận thiết kế" (`DesignElement`)**: tường, cửa ra
+  vào/cửa sổ/cửa gara, và nội thất đều là các bộ phận độc lập (phân biệt bằng `kind`),
+  được sinh **MỘT LẦN** lúc tạo thiết kế (tường/cửa từ bố cục phòng, nội thất theo loại
+  phòng) rồi lưu lại — không tính lại từ đầu mỗi lần mở thiết kế. Cửa ra vào/cửa sổ có
+  vị trí (x, y, góc xoay) **độc lập với tường**, không còn "cắt lỗ" vào hình học tường.
+  Mỗi lần sửa 1 bộ phận (kéo lại 1 món đồ, đổi kích thước 1 cái cửa...) chỉ dựng lại đúng
+  bộ phận đó trong khung 3D, không đụng tới phần còn lại.
 
 ### Tham quan nhà (Walkthrough)
 - **Camera góc nhìn người đi bộ** trong khung 3D — bật từ panel "Cấu hình phối cảnh" (nút
@@ -33,11 +38,15 @@ bằng từ mô tả (Groq API), xem phối cảnh 3D thời gian thực (Babylo
   nhưng vẫn đi qua được cửa ra vào đang mở); góc ngước lên/cúi xuống được giới hạn ±85° và tắt
   quán tính camera để giảm cảm giác chóng mặt.
 
-### Nội thất
+### Nội thất và cửa ra vào/cửa sổ
 - Tự động sắp xếp nội thất phù hợp theo loại phòng (giường, sofa, bàn ăn, tủ bếp, bồn
   tắm, bể cá, đèn... — dựng bằng hình khối đơn giản, không cần model 3D có sẵn).
-- **Chọn nội thất trực tiếp trong khung 3D**: click vào món đồ để viền sáng và mở panel sửa
-  (vị trí X/Y, góc xoay, kích thước rộng/sâu/cao, xoá món đồ).
+- Tự động sinh cửa ra vào/cửa sổ/cửa gara theo bố cục phòng (cửa chính, cửa sổ phòng ở
+  được, cửa gara, cửa thông phòng giữa các phòng trong nhà).
+- **Chọn trực tiếp trong khung 3D**: click vào món đồ/cửa để viền sáng và mở panel sửa
+  (vị trí X/Y, góc xoay, kích thước, độ cao bậu/đỉnh cho cửa, xoá bộ phận).
+- **Model 3D thật** (từ ảnh bằng AI hoặc tải file `.glb` có sẵn) áp dụng được cho cả nội
+  thất lẫn cửa ra vào/cửa sổ, dùng chung 1 cơ chế nạp (`babylon/customModelLoader.ts`).
 
 ### Vật liệu & ảnh quét từ ngoài
 - Tùy chỉnh màu/hoạ tiết tường, nền nhà, trần, cửa ra vào, khung cửa sổ.
@@ -66,6 +75,8 @@ bằng từ mô tả (Groq API), xem phối cảnh 3D thời gian thực (Babylo
 - Xuất mặt bằng/phối cảnh ra PDF hoặc ảnh.
 - Chỉnh sửa kéo-thả (drag & drop) từng phòng trực tiếp trên sơ đồ 2D.
 - Sinh thêm nhiều góc ảnh phi ảnh (render) từ phối cảnh 3D.
+- Thêm cửa/cửa sổ mới vào 1 đoạn tường đang trống trực tiếp từ khung 3D (hiện tại chỉ sửa/xoá
+  cửa đã có; tường "trơn" chưa có panel thêm cửa).
 
 ## Cài đặt
 
@@ -101,27 +112,31 @@ File cài đặt (.exe) sẽ nằm trong thư mục `release/`.
 electron/                  # Main process Electron (Node.js)
   main.ts                   # Tạo cửa sổ, đăng ký IPC handlers
   preload.ts                 # contextBridge expose window.api cho renderer
-  groqClient.ts               # Gọi Groq API, chuẩn hoá kết quả JSON (sinh mặt bằng)
+  groqClient.ts               # Gọi Groq API, chuẩn hoá kết quả JSON + sinh tường/cửa/nội thất (elements)
   hyper3dClient.ts             # Gọi Hyper3D Rodin API (ảnh -> model 3D .glb), polling job status
   store.ts                    # Lưu API key (mã hoá), model, lịch sử thiết kế, thư viện ảnh/model
 
 src/
   shared/
-    types.ts                  # Kiểu dữ liệu dùng chung main <-> renderer
+    types.ts                  # Kiểu dữ liệu dùng chung main <-> renderer (DesignElement, FurnitureItem, WallElement, OpeningElement...)
+    designElements.ts           # Sinh tường + cửa ra vào/cửa sổ từ bố cục phòng (MỘT LẦN lúc tạo thiết kế) + di trú thiết kế cũ
     materials.ts               # Danh sách vật liệu/hoạ tiết tường, nền, trần, cửa...
-    houseGeometry.ts            # Tính toán hình học tường/sàn/lỗ mở từ mặt bằng
+    houseGeometry.ts            # Hằng số kích thước + tính sàn từng phòng (không còn logic tường/cửa)
     furnitureLayout.ts           # Tự động sắp xếp nội thất theo loại phòng
     layoutEngine.ts               # Tạo bố cục mặt bằng
     promptBuilder.ts               # Prompt hệ thống + prompt người dùng gửi Groq
 
   babylon/
     materialFactory.ts            # Tạo material Babylon cho tường/nền/trần/cửa (bao gồm texture quét)
-    furnitureFactory.ts            # Dựng nội thất bằng hình khối + nạp model .glb tùy chỉnh
-    wallBuilder.ts                  # Dựng 3D cho 1 đoạn tường (tường đặc hoặc có cửa/cửa sổ)
-    houseSceneBuilder.ts             # Dựng toàn bộ kiến trúc + vật liệu + ánh sáng + camera cho 1 thiết kế
+    furnitureFactory.ts            # Dựng nội thất bằng hình khối thủ tục
+    wallElementBuilder.ts           # Dựng 1 đoạn tường đặc (WallElement) — không còn khái niệm "cắt lỗ mở"
+    openingElementBuilder.ts         # Dựng 1 cửa ra vào/cửa sổ/cửa gara (OpeningElement) — tự chứa, độc lập với tường
+    customModelLoader.ts             # Nạp model 3D thật (.glb) dùng chung cho nội thất + cửa/cửa sổ
+    elementPicking.ts                 # Đọc id bộ phận thiết kế từ 1 mesh được click chọn
+    houseSceneBuilder.ts               # Dựng "khung xương": camera + ánh sáng + vật liệu + sân/sàn/trần/mái (không dựng tường/cửa/nội thất)
 
   hooks/
-    useFurnitureSync.ts             # Đồng bộ nội thất (Babylon node) với plan.furniture
+    useDesignElementsSync.ts          # Hook DUY NHẤT đồng bộ tất cả bộ phận thiết kế (tường/cửa/nội thất), chỉ dựng lại đúng bộ phận thay đổi
     useWalkthroughCamera.ts          # Camera "Tham quan nhà" (góc nhìn người đi bộ, click-to-move)
 
   components/
@@ -131,7 +146,8 @@ src/
     View3DConfigPanel.tsx            # Bật/tắt mái/trần/nội thất, lọc tầng, độ trong suốt tường, tham quan nhà
     MaterialsPanel.tsx                # Chọn màu/hoạ tiết + quét ảnh vật liệu
     FurnitureEditPanel.tsx             # Sửa nội thất được chọn từ khung 3D
-    Model3DGenerator.tsx                # Nút "Chọn model" + xoá model đang áp, trong panel sửa nội thất
+    WallOpeningEditPanel.tsx            # Sửa cửa ra vào/cửa sổ được chọn từ khung 3D
+    Model3DGenerator.tsx                # Nút "Chọn model" + xoá model đang áp, dùng chung cho nội thất và cửa/cửa sổ
     Model3DLibraryModal.tsx              # Màn hình quản lý model 3D (tạo/tải/xem trước/xoá/chọn)
     Model3DPreviewCanvas.tsx              # Khung Babylon riêng để xem trước 1 model .glb
     ImageLibraryPicker.tsx                 # Modal chọn ảnh: quét mới hoặc chọn lại từ thư viện
@@ -139,8 +155,11 @@ src/
     Sidebar.tsx, FloatingPanel.tsx           # Khung sườn, panel nổi dùng chung
     SettingsModal.tsx                        # Nhập API key (Groq, Hyper3D Rodin), chọn model AI
 
-  store/useDesignStore.ts    # Zustand store cho renderer
+  store/useDesignStore.ts    # Zustand store cho renderer — updateElement/addElement/removeElement dùng chung cho tường/cửa/nội thất
   App.tsx, main.tsx, index.css
+
+  _deprecated/                # Code cũ đã thay thế bởi kiến trúc DesignElement, giữ lại tạm để tham khảo — có thể xoá tay
+    wallBuilder.ts, useFurnitureSync.ts, useOpeningModels.ts, useCustomModelSync.ts
 ```
 
 ## Model Groq khuyên dùng (sinh mặt bằng)
@@ -162,4 +181,3 @@ Có thể đổi model trong mục Cài đặt của app.
 - Model dựng ra được lưu vào thư viện chung, dùng lại cho món đồ khác không tốn thêm credit.
 - Nếu không muốn dùng AI, có thể tự tải file `.glb` có sẵn (từ Meshroom, Sketchfab, Blender...)
   thông qua nút "Tải file .glb có sẵn..." trong màn hình quản lý model 3D.
-

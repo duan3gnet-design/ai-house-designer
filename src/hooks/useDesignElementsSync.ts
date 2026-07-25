@@ -1,7 +1,7 @@
 import { useEffect, type MutableRefObject } from 'react';
 import { TransformNode, type Mesh, type Scene, type ShadowGenerator } from '@babylonjs/core';
 import type { DesignElement, FloorFilter } from '../shared/types';
-import { SLAB_THICKNESS, WALL_HEIGHT, computeFloorLayout } from '../shared/houseGeometry';
+import { SLAB_THICKNESS, WALL_HEIGHT, WALL_THICKNESS, computeFloorLayout } from '../shared/houseGeometry';
 import { buildWallElement, SEAM_GAP } from '../babylon/wallElementBuilder';
 import { buildOpeningElement, type OpeningMaterials } from '../babylon/openingElementBuilder';
 import { buildFurnitureItem, loadCustomFurnitureModel } from '../babylon/furnitureFactory';
@@ -129,7 +129,7 @@ export function useDesignElementsSync(params: UseDesignElementsSyncParams): void
                 name: `opening-${el.id}`,
                 targetWidth: Math.max(0.1, el.width),
                 targetHeight,
-                targetDepth: 0.15,
+                targetDepth: WALL_THICKNESS,
                 verticalAlign: 'center',
                 position: { x: el.x, y: baseY + el.sillHeight + targetHeight / 2, z: el.y },
                 rotationY: -angleRad,

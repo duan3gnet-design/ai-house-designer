@@ -184,6 +184,10 @@ export interface LibraryModelEntry {
   name: string;
   /** Data URL dạng "data:model/gltf-binary;base64,..." */
   dataUrl: string;
+  /** Ảnh đại diện (data URL) hiển thị trong danh sách chọn thay vì tên file: là ảnh gốc dùng để
+   *  dựng model (nếu tạo bằng AI), hoặc ảnh chụp nhanh (snapshot) khung xem trước 3D (nếu tải file
+   *  .glb có sẵn) — được gán ngay sau khi xem trước lần đầu, có thể chưa có ngay lúc mới thêm */
+  thumbnailDataUrl?: string;
   createdAt: string;
 }
 

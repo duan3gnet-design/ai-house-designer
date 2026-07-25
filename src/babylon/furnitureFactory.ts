@@ -280,10 +280,10 @@ export function buildFurnitureItem(scene: Scene, item: FurnitureItem, baseY: num
 
 /**
  * Nạp 1 model 3D thật (.glb, dạng data URL) do AI dựng từ ảnh, thay cho việc dựng hình khối
- * đơn giản ở trên. Dùng chung babylon/customModelLoader.ts với phần nạp model cho cửa ra
- * vào/cửa sổ (xem hooks/useOpeningModels.ts) để luôn xử lý mesh/scale/canh giữa giống
- * hệt nhau. Model được co giãn cho khớp kích thước width/height/depth của món đồ, và
- * canh giữa theo trục ngang + đặt đáy nằm trên mặt sàn, trước khi áp vị trí + góc xoay thật.
+ * đơn giản ở trên. Dùng chung babylon/customModelLoader.ts với phần nạp model cho tất cả các bộ
+ * phận thiết kế khác (tường/cửa — xem hooks/useDesignElementsSync.ts) để luôn xử lý mesh/scale/
+ * canh giữa giống hệt nhau. Model được co giãn cho khớp kích thước width/height/depth của món
+ * đồ, và canh giữa theo trục ngang + đặt đáy nằm trên mặt sàn, trước khi áp vị trí + góc xoay thật.
  */
 export async function loadCustomFurnitureModel(scene: Scene, item: FurnitureItem, baseY: number): Promise<TransformNode> {
   return loadCustomModel({
