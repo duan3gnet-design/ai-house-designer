@@ -71,7 +71,7 @@ export async function generateGlbFromImage(
   onProgress({ stage: 'submitting', message: 'Đang gửi ảnh cho Hyper3D Rodin...' });
 
   const form = new FormData();
-  form.append('images', new Blob([buffer], { type: mime }), fileName || 'image.jpg');
+  form.append('images', new Blob([Uint8Array.from(buffer)], { type: mime }), fileName || 'image.jpg');
   form.append('tier', 'Regular');
   form.append('geometry_file_format', 'glb');
   form.append('material', 'PBR');

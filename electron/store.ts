@@ -4,7 +4,8 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { withDefaultMaterials } from '../src/shared/materials';
 import { generateFurniture } from '../src/shared/furnitureLayout';
-import type { FloorPlan, FloorPlanSummary, LibraryImageEntry, LibraryModelEntry } from '../src/shared/types';
+import { generateWallAndOpeningElements, tagAsFurnitureElements } from '../src/shared/designElements';
+import type { FloorPlan, FloorPlanSummary, FurnitureItem, LibraryImageEntry, LibraryModelEntry } from '../src/shared/types';
 
 interface Settings {
   apiKeyEncrypted?: string; // base64
@@ -123,13 +124,20 @@ export function saveDesign(plan: FloorPlan) {
 export function getDesign(id: string): FloorPlan | null {
   const file = path.join(designsDir(), `${id}.json`);
   if (!fs.existsSync(file)) return null;
-  const plan: FloorPlan = JSON.parse(fs.readFileSync(file, 'utf-8'));
+  // Thiết kế lưu trước khi có `elements` (xem type FloorPlan) có thể thiếu field này hoặc
+  // vẫn còn field `furniture` cũ (đã bỏ khỏi type mới) — khai báo thêm field đó để đọc được.
+  const raw: FloorPlan & { furniture?: Omit<FurnitureItem, 'kind'>[] } = JSON.parse(fs.readFileSync(file, 'utf-8'));
   // Thiết kế lưu trước khi có tính năng vật liệu / nội thất sẽ thiếu các field này => bù mặc định
-  plan.materials = withDefaultMaterials(plan.materials);
-  if (!Array.isArray(plan.furniture)) {
-    plan.furniture = generateFurniture(plan.rooms);
+  raw.materials = withDefaultMaterials(raw.materials);
+  // Thiết kế lưu trước khi có `elements` (tường/cửa/nội thất dạng bộ phận độc lập) — tự
+  // sinh 1 lần rồi giữ nguyên, lần lưu sau sẽ có sẵn không cần sinh lại nữa.
+  if (!Array.isArray(raw.elements) || raw.elements.length === 0) {
+    const wallsAndOpenings = generateWallAndOpeningElements(raw.rooms);
+    const legacyFurniture = Array.isArray(raw.furniture) ? raw.furniture : generateFurniture(raw.rooms);
+    raw.elements = [...wallsAndOpenings, ...tagAsFurnitureElements(legacyFurniture)];
   }
-  return plan;
+  delete raw.furniture;
+  return raw;
 }
 
 export function deleteDesign(id: string) {

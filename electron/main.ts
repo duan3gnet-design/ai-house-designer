@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, dialog } from 'electron';
+import { app, BrowserWindow, ipcMain, dialog, type OpenDialogOptions } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs';
 import { generateFloorPlan } from './groqClient';
@@ -78,9 +78,9 @@ function registerIpcHandlers() {
   // thiết kế (.json) nên không phụ thuộc đường dẫn gốc trên máy người dùng.
   // Đồng thời tự động lưu vào thư viện ảnh để lần sau dùng lại mà không cần chọn lại từ máy.
   ipcMain.handle('image:select', async (): Promise<{ dataUrl: string; fileName: string; libraryId: string } | null> => {
-    const dialogOptions = {
+    const dialogOptions: OpenDialogOptions = {
       title: 'Chọn ảnh vật liệu / cửa / nội thất',
-      properties: ['openFile'] as const,
+      properties: ['openFile'],
       filters: [{ name: 'Ảnh', extensions: ['png', 'jpg', 'jpeg', 'webp', 'bmp'] }],
     };
     const result = win
@@ -138,9 +138,9 @@ function registerIpcHandlers() {
   // Cho phép người dùng chọn trực tiếp 1 file .glb có sẵn trên máy (không cần qua AI dựng hình).
   // Đọc thẳng file thành base64, lưu vào thư viện model giống như model do AI tạo ra.
   ipcMain.handle('model3d:selectFile', async (): Promise<LibraryModelEntry | null> => {
-    const dialogOptions = {
+    const dialogOptions: OpenDialogOptions = {
       title: 'Chọn file model 3D (.glb)',
-      properties: ['openFile'] as const,
+      properties: ['openFile'],
       filters: [{ name: 'Model 3D (glTF Binary)', extensions: ['glb'] }],
     };
     const result = win
