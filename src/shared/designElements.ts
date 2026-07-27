@@ -1,4 +1,4 @@
-import type { DesignElement, FurnitureItem, OpeningType, RoomSpec, RoomType } from './types';
+import type { DesignElement, FurnitureItem, OpeningElement, OpeningType, RoomSpec, RoomType, WallElement } from './types';
 import {
   BATH_WINDOW_SILL_HEIGHT, BATH_WINDOW_TOP_HEIGHT, DOOR_HEIGHT, GARAGE_DOOR_TOP_HEIGHT,
   WINDOW_SILL_HEIGHT, WINDOW_TOP_HEIGHT,
@@ -208,6 +208,9 @@ function splitRunIntoElements(run: RawWallRun, opening: PlannedOpening | undefin
     x: run.x1 + dirX * mid, y: run.y1 + dirY * mid,
     rotationDeg: (Math.atan2(dy, dx) * 180) / Math.PI,
     width: opening.width, sillHeight: opening.sillHeight, topHeight: opening.topHeight,
+    // Ghi lại 2 đầu đoạn tường GỐC (trước khi cắt) — để sau này sửa lỗ mở này (vị trí/chiều
+    // rộng) có thể tự dựng lại đúng 2 đoạn tường trái/phải khớp theo, xem useDesignStore.ts.
+    wallRunX1: run.x1, wallRunY1: run.y1, wallRunX2: run.x2, wallRunY2: run.y2,
   });
 
   return elements;
@@ -238,6 +241,103 @@ export function generateWallAndOpeningElements(rooms: RoomSpec[]): DesignElement
  *  đưa vào chung mảng `elements`. */
 export function tagAsFurnitureElements(items: Omit<FurnitureItem, 'kind'>[]): FurnitureItem[] {
   return items.map((item) => ({ ...item, kind: 'furniture' as const }));
+}
+
+/**
+ * Gọi mỗi khi 1 cửa ra vào/cửa sổ/cửa gara vừa bị sửa đổi vị trí/chiều rộng — tự động dựng
+ * lại đúng 2 đoạn tường trái/phải (đã cắt sẵn lúc sinh thiết kế, xem `splitRunIntoElements`
+ * ở trên) sao cho "lỗ mở" trong tường luôn khớp đúng vị trí thực của cửa/cửa sổ — thay vì
+ * lỗ ở nguyên chỗ cũ trong khi cửa đã di chuyển sang vị trí khác.
+ *
+ * Lấy đoạn tường gốc (2 đầu) theo thứ tự ưu tiên:
+ * 1. `wallRunX1/Y1/X2/Y2` đã lưu sẵn trên chính lỗ mở (thiết kế sinh sau khi có cơ chế này).
+ * 2. Nếu chưa có (thiết kế cũ, lưu trước khi thêm cơ chế này) — tự suy ra từ 2 đoạn tường
+ *    trái/phải đang có sẵn trong `elements` (dựa vào quy ước id `${baseId}-left`/`-right`) +
+ *    vị trí/chiều rộng/góc xoay HIỆN TẠI (trước khi patch) của lỗ mở cho phần không có
+ *    đoạn tường bên cạnh (lỗ mở chạm 1 đầu tường). Kết quả sau đó được lưu lại vào
+ *    `wallRunX1/Y1/X2/Y2` của lỗ mở để những lần sửa sau không cần suy lại nữa.
+ *
+ * Trả về toàn bộ mảng `elements` đã cập nhật: bản thân lỗ mở (vị trí/chiều rộng đã
+ * được "ghìm" chính xác lên đường thẳng của đoạn tường gốc) + 2 đoạn tường trái/phải
+ * (thêm mới, sửa lại, hoặc bỏ đi nếu lỗ mở giờ chiếm hết 1 bên).
+ */
+export function resyncOpeningWallSegments(
+  elements: DesignElement[],
+  existingOpening: OpeningElement,
+  patch: Partial<OpeningElement>,
+): DesignElement[] {
+  const baseId = existingOpening.id.endsWith('-opening')
+    ? existingOpening.id.slice(0, -'-opening'.length)
+    : existingOpening.id;
+  const leftId = `${baseId}-left`;
+  const rightId = `${baseId}-right`;
+
+  let runX1 = existingOpening.wallRunX1;
+  let runY1 = existingOpening.wallRunY1;
+  let runX2 = existingOpening.wallRunX2;
+  let runY2 = existingOpening.wallRunY2;
+
+  if (runX1 === undefined || runY1 === undefined || runX2 === undefined || runY2 === undefined) {
+    // Thiết kế cũ, chưa lưu sẵn đoạn tường gốc — tự suy ra từ 2 đoạn tường trái/phải đang
+    // có (nếu có) cộng với vị trí HIỆN TẠI (trước patch) của chính lỗ mở cho đầu còn lại.
+    const oldAngleRad = (existingOpening.rotationDeg * Math.PI) / 180;
+    const oldDirX = Math.cos(oldAngleRad);
+    const oldDirY = Math.sin(oldAngleRad);
+    const oldHalf = existingOpening.width / 2;
+    const oldStartX = existingOpening.x - oldDirX * oldHalf;
+    const oldStartY = existingOpening.y - oldDirY * oldHalf;
+    const oldEndX = existingOpening.x + oldDirX * oldHalf;
+    const oldEndY = existingOpening.y + oldDirY * oldHalf;
+
+    const leftWallOld = elements.find((el): el is WallElement => el.id === leftId && el.kind === 'wall');
+    const rightWallOld = elements.find((el): el is WallElement => el.id === rightId && el.kind === 'wall');
+
+    runX1 = leftWallOld ? leftWallOld.x1 : oldStartX;
+    runY1 = leftWallOld ? leftWallOld.y1 : oldStartY;
+    runX2 = rightWallOld ? rightWallOld.x2 : oldEndX;
+    runY2 = rightWallOld ? rightWallOld.y2 : oldEndY;
+  }
+
+  const opening: OpeningElement = { ...existingOpening, ...patch };
+
+  const dx = runX2 - runX1;
+  const dy = runY2 - runY1;
+  const runLen = Math.hypot(dx, dy);
+  if (runLen < 0.02) return elements.map((el) => (el.id === opening.id ? opening : el));
+  const dirX = dx / runLen;
+  const dirY = dy / runLen;
+
+  // Chiều rộng không thể vượt quá chiều dài đoạn tường gốc
+  const width = Math.min(Math.max(opening.width, 0.1), Math.max(0.1, runLen - 0.04));
+  const half = width / 2;
+  // Chiếu tâm lỗ mở (vị trí mới người dùng nhập) lên đường thẳng của đoạn tường gốc,
+  // rồi ghìm lại trong phạm vi đoạn tường đó để luôn cắt đúng chỗ
+  const rawAlong = (opening.x - runX1) * dirX + (opening.y - runY1) * dirY;
+  const along = Math.min(Math.max(rawAlong, half), runLen - half);
+  const openStart = along - half;
+  const openEnd = along + half;
+
+  const leftWall: WallElement | null = openStart > 0.02
+    ? { id: leftId, kind: 'wall', floor: opening.floor, x1: runX1, y1: runY1, x2: runX1 + dirX * openStart, y2: runY1 + dirY * openStart }
+    : null;
+  const rightWall: WallElement | null = runLen - openEnd > 0.02
+    ? { id: rightId, kind: 'wall', floor: opening.floor, x1: runX1 + dirX * openEnd, y1: runY1 + dirY * openEnd, x2: runX2, y2: runY2 }
+    : null;
+
+  const snappedOpening: OpeningElement = {
+    ...opening,
+    x: runX1 + dirX * along,
+    y: runY1 + dirY * along,
+    width,
+    // Lưu lại (hoặc giữ nguyên) đoạn tường gốc để những lần sửa sau không cần suy lại từ trước nữa
+    wallRunX1: runX1, wallRunY1: runY1, wallRunX2: runX2, wallRunY2: runY2,
+  };
+
+  const withoutOldSiblings = elements.filter((el) => el.id !== leftId && el.id !== rightId && el.id !== opening.id);
+  const result = [...withoutOldSiblings, snappedOpening];
+  if (leftWall) result.push(leftWall);
+  if (rightWall) result.push(rightWall);
+  return result;
 }
 
 function round2(n: number): number {

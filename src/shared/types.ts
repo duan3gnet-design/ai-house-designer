@@ -124,6 +124,15 @@ export interface OpeningElement {
   topHeight: number;
   /** Model 3D thật (.glb, dạng data URL) thay cho hình khối thủ tục mặc định */
   customModelDataUrl?: string;
+  /** Toạ độ 2 đầu của đoạn tường GỐC (trước khi cắt thành trái/phải + lỗ mở) mà lỗ mở này thuộc
+   *  về — CHỈ có với lỗ mở được sinh tự động từ bố cục phòng (xem shared/designElements.ts).
+   *  Dùng để khi người dùng sửa vị trí/chiều rộng lỗ mở, tự dựng lại đúng 2 đoạn tường trái/phải
+   *  sao cho "lỗ" trong tường luôn khớp với cửa/cửa sổ, thay vì lỗ ở nguyên chỗ cũ trong khi cửa
+   *  đã di chuyển sang vị trí khác (xem store/useDesignStore.ts -> updateElement). */
+  wallRunX1?: number;
+  wallRunY1?: number;
+  wallRunX2?: number;
+  wallRunY2?: number;
 }
 
 /** 1 bộ phận bất kỳ của thiết kế 3D: tường, cửa/cửa sổ, hoặc nội thất — phân biệt bằng `kind`.

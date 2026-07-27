@@ -3,7 +3,7 @@ import { TransformNode, type Mesh, type Scene, type ShadowGenerator } from '@bab
 import type { DesignElement, FloorFilter } from '../shared/types';
 import { SLAB_THICKNESS, WALL_HEIGHT, WALL_THICKNESS, computeFloorLayout } from '../shared/houseGeometry';
 import { buildWallElement, SEAM_GAP } from '../babylon/wallElementBuilder';
-import { buildOpeningElement, type OpeningMaterials } from '../babylon/openingElementBuilder';
+import { buildOpeningElement, buildOpeningWallInfill, type OpeningMaterials } from '../babylon/openingElementBuilder';
 import { buildFurnitureItem, loadCustomFurnitureModel } from '../babylon/furnitureFactory';
 import { loadCustomModel } from '../babylon/customModelLoader';
 import type { SceneMaterials } from '../babylon/houseSceneBuilder';
@@ -75,8 +75,8 @@ export function useDesignElementsSync(params: UseDesignElementsSyncParams): void
 
       const openingMats: OpeningMaterials = {
         glassMat: materials.glassMat, doorMat: materials.doorMat, doorPanelMat: materials.doorPanelMat,
-        frameMat: materials.frameMat, hardwareMat: materials.hardwareMat, garageDoorMat: materials.garageDoorMat,
-        shadowGen, castShadow: materials.castShadow,
+        frameMat: materials.frameMat, wallMat: materials.wallMat, hardwareMat: materials.hardwareMat,
+        garageDoorMat: materials.garageDoorMat, shadowGen, castShadow: materials.castShadow,
       };
 
       for (const el of visibleElements) {
@@ -118,12 +118,21 @@ export function useDesignElementsSync(params: UseDesignElementsSyncParams): void
           });
         } else {
           // door | window | garage_door
+          const wrapper = new TransformNode(`opening-${el.id}-wrapper`, scene);
+
+          // Đà trên/bậu dưới (phần TƯỜNG bao quanh lỗ mở) — luôn dựng cho MỌI lỗ mở, kể cả khi
+          // dùng model 3D tùy chỉnh cho cánh cửa/kính bên dưới, vì model đó chỉ thay phần
+          // cánh/kính chứ không thay được phần tường trên/dưới lỗ mở.
+          const infillMeshes = buildOpeningWallInfill(scene, el, floorBaseY, materials.wallMat, shadowGen, materials.castShadow);
+          infillMeshes.forEach((m) => { m.parent = wrapper; });
+
+          let contentNode: BuiltNode | null = null;
           if (el.customModelDataUrl) {
             try {
               const targetHeight = Math.max(0.1, el.topHeight - el.sillHeight);
               const baseY = floorBaseY + SLAB_THICKNESS + SEAM_GAP;
               const angleRad = (el.rotationDeg * Math.PI) / 180;
-              node = await loadCustomModel({
+              contentNode = await loadCustomModel({
                 scene,
                 dataUrl: el.customModelDataUrl,
                 name: `opening-${el.id}`,
@@ -140,19 +149,19 @@ export function useDesignElementsSync(params: UseDesignElementsSyncParams): void
             }
           }
 
-          if (node) {
-            if (cancelled) { node.dispose(); return; }
-            node.getChildMeshes().forEach((mesh) => {
+          if (contentNode) {
+            if (cancelled) { contentNode.dispose(); wrapper.dispose(); return; }
+            contentNode.parent = wrapper;
+            contentNode.getChildMeshes().forEach((mesh) => {
               mesh.receiveShadows = true;
               shadowGen.addShadowCaster(mesh);
               mesh.checkCollisions = true;
             });
           } else {
             const meshes = buildOpeningElement(scene, el, floorBaseY, openingMats);
-            const wrapper = new TransformNode(`opening-${el.id}-wrapper`, scene);
             meshes.forEach((m) => { m.parent = wrapper; });
-            node = wrapper;
           }
+          node = wrapper;
         }
 
         if (!node) continue;

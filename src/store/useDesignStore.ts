@@ -1,6 +1,6 @@
 import { create } from 'zustand';
-import type { DesignElement, FloorPlan, FloorPlanRequest, FloorPlanSummary, FurnitureItem, HouseMaterials } from '../shared/types';
-import { generateWallAndOpeningElements } from '../shared/designElements';
+import type { DesignElement, FloorPlan, FloorPlanRequest, FloorPlanSummary, FurnitureItem, HouseMaterials, OpeningElement } from '../shared/types';
+import { generateWallAndOpeningElements, resyncOpeningWallSegments } from '../shared/designElements';
 
 interface DesignState {
   currentPlan: FloorPlan | null;
@@ -106,10 +106,19 @@ export const useDesignStore = create<DesignState>((set, get) => ({
   updateElement: async (elementId, patch) => {
     const current = get().currentPlan;
     if (!current) return;
-    const updated: FloorPlan = {
-      ...current,
-      elements: current.elements.map((el) => (el.id === elementId ? ({ ...el, ...patch } as DesignElement) : el)),
-    };
+    const existing = current.elements.find((el) => el.id === elementId);
+    if (!existing) return;
+
+    // Cửa ra vào/cửa sổ/cửa gara: nếu vị trí hoặc chiều rộng vừa đổi, tự dựng lại 2 đoạn tường
+    // trái/phải quanh nó để "lỗ mở" trong tường luôn khớp đúng chỗ (xem shared/designElements.ts).
+    const isOpeningGeometryChange = existing.kind !== 'wall' && existing.kind !== 'furniture'
+      && ('x' in patch || 'y' in patch || 'width' in patch);
+
+    const nextElements = isOpeningGeometryChange
+      ? resyncOpeningWallSegments(current.elements, existing as OpeningElement, patch as Partial<OpeningElement>)
+      : current.elements.map((el) => (el.id === elementId ? ({ ...el, ...patch } as DesignElement) : el));
+
+    const updated: FloorPlan = { ...current, elements: nextElements };
     set({ currentPlan: updated });
     await window.api.saveDesign(updated);
   },

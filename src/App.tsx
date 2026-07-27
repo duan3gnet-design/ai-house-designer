@@ -220,7 +220,7 @@ export default function App() {
             <FloatingPanel
               title="Sửa cửa ra vào / cửa sổ"
               onClose={() => setSelectedElementId(null)}
-              width={360}
+              width={380}
             >
               <WallOpeningEditPanel
                 element={selectedElement}
