@@ -58,13 +58,16 @@ function applyCustomTexture(scene: Scene, mat: StandardMaterial, dataUrl: string
 export function createWallMaterial(scene: Scene, materials: HouseMaterials): StandardMaterial {
   const key = materials.wallTextureDataUrl ? 'custom' : `${materials.wallPattern}-${materials.wallColor}`;
   const mat = baseMaterial(scene, `wallMat-${key}`);
+  // uScale/vScale = 1: mật độ lặp hoạ tiết giờ được tính theo MÉT THỰC ngay trên UV của từng
+  // khối tường (xem babylon/wallTexture.ts + wallElementBuilder.ts/openingElementBuilder.ts),
+  // không còn dùng hệ số lặp cố định trên texture nữa — nếu để > 1 ở đây sẽ bị nhân đôi tỉ lệ.
   if (materials.wallTextureDataUrl) {
-    applyCustomTexture(scene, mat, materials.wallTextureDataUrl, 4, 2);
+    applyCustomTexture(scene, mat, materials.wallTextureDataUrl, 1, 1);
   } else if (materials.wallPattern === 'plain') {
     mat.diffuseColor = Color3.FromHexString(materials.wallColor);
   } else {
     const tex = drawWallPatternTexture(scene, materials.wallPattern, materials.wallColor);
-    applyTiledTexture(mat, tex, 4, 2);
+    applyTiledTexture(mat, tex, 1, 1);
   }
   return mat;
 }

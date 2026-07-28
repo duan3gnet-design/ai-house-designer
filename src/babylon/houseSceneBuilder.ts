@@ -130,10 +130,39 @@ export function buildHouseScene(params: BuildHouseSceneParams): BuiltHouseScene 
   camera.attachControl(true, true);
   camera.lowerRadiusLimit = 3;
   camera.upperRadiusLimit = Math.max(plan.landWidth, plan.landLength, totalHeight) * 4;
-  camera.wheelDeltaPercentage = 0.01;
   camera.pinchDeltaPercentage = 0.01;
   camera.panningSensibility = 300;
   camera.inertia = 0.75;
+
+  // --- Zoom lăn chuột hướng về vị trí con trỏ, thay vì luôn zoom thẳng về `target` cố định ---
+  // Input lăn chuột mặc định của ArcRotateCamera chỉ đổi `radius` (tiến/lùi về đúng `target`),
+  // không quan tâm con trỏ đang trỏ vào đâu trên màn hình — cảm giác zoom bị "lệch tâm" khi
+  // đang nhìn góc xa target. Tắt input mặc định đó, tự xử lý: mỗi lần lăn chuột vừa đổi radius
+  // như cũ (giữ nguyên tốc độ ~1%/lần lăn, tương đương wheelDeltaPercentage cũ), vừa kéo dần
+  // `target` về đúng điểm 3D dưới con trỏ theo cùng tỉ lệ đang zoom — càng zoom vào, tâm nhìn
+  // càng dịch sát vị trí con trỏ đang trỏ tới.
+  camera.inputs.removeByType('ArcRotateCameraMouseWheelInput');
+  const WHEEL_ZOOM_PERCENTAGE = 0.06;
+  scene.onPointerObservable.add((pointerInfo) => {
+    if (pointerInfo.type !== PointerEventTypes.POINTERWHEEL) return;
+    const wheelEvent = pointerInfo.event as WheelEvent;
+    if (wheelEvent.deltaY === 0) return;
+    wheelEvent.preventDefault();
+
+    const zoomFactor = 1 + Math.sign(wheelEvent.deltaY) * WHEEL_ZOOM_PERCENTAGE;
+    const lowerLimit = camera.lowerRadiusLimit ?? 0.01;
+    const upperLimit = camera.upperRadiusLimit ?? camera.radius * zoomFactor;
+    const newRadius = Math.min(Math.max(camera.radius * zoomFactor, lowerLimit), upperLimit);
+    const appliedFactor = newRadius / camera.radius;
+
+    // Điểm 3D dưới con trỏ chuột (nếu con trỏ không trỏ vào vật thể nào thì dùng target hiện tại,
+    // coi như zoom bình thường)
+    const pick = scene.pick(scene.pointerX, scene.pointerY, undefined, false, camera);
+    const pivot = pick?.hit && pick.pickedPoint ? pick.pickedPoint : camera.target;
+
+    camera.target = Vector3.Lerp(camera.target, pivot, 1 - appliedFactor);
+    camera.radius = newRadius;
+  }, PointerEventTypes.POINTERWHEEL);
 
   // --- Ánh sáng ---
   const hemi = new HemisphericLight('hemi', new Vector3(0, 1, 0), scene);

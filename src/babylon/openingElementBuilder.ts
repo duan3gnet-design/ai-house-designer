@@ -2,6 +2,7 @@ import { Mesh, MeshBuilder, Scene, StandardMaterial, type ShadowGenerator } from
 import { SLAB_THICKNESS, WALL_HEIGHT, WALL_THICKNESS } from '../shared/houseGeometry';
 import type { OpeningElement } from '../shared/types';
 import { SEAM_GAP } from './wallElementBuilder';
+import { removeWallBoxEndCaps, wallFaceUV } from './wallTexture';
 
 export interface OpeningMaterials {
   glassMat: StandardMaterial;
@@ -22,11 +23,20 @@ export interface OpeningMaterials {
 
 /** Tạo 1 khối hộp đặt "dọc theo" trục của 1 OpeningElement (từ `alongFrom` đến `alongTo`,
  *  tính từ tâm lỗ mở, và từ độ cao `yFrom` đến `yTo`) — dùng chung cho cả khung/đà/bậu
- *  (`buildOpeningWallInfill`) lẫn khối kính/cánh cửa/tay nắm (`buildOpeningElement`). */
+ *  (`buildOpeningWallInfill`) lẫn khối kính/cánh cửa/tay nắm (`buildOpeningElement`).
+ *
+ *  `wallUV`: true CHỈ với đà trên/bậu dưới (phần TƯỜNG) — khi đó dùng UV theo toạ độ mét
+ *  TUYỆT ĐỐI (chiếu tâm lỗ mở + `alongFrom/alongTo` lên chính hướng của lỗ mở), giống hệt công
+ *  thức `wallElementBuilder.ts` dùng cho đoạn tường thường — nhờ vậy hoạ tiết nối liền mạch cả
+ *  mật độ lẫn pha với đoạn tường liền kề, đồng thời bỏ 2 mặt đầu (áp sát mảnh liền kề) để tránh
+ *  chồng 2 lớp mặt trong suốt tại chỗ giáp ranh khi `wallOpacity` thấp. Khung/kính/cánh
+ *  cửa/tay nắm không cần việc này (không có vấn đề liền mạch với tường xung quanh) nên giữ
+ *  nguyên khối hộp mặc định. */
 function createOpeningBox(
   scene: Scene, el: OpeningElement, angleRad: number, dirX: number, dirY: number, baseY: number,
   alongFrom: number, alongTo: number, yFrom: number, yTo: number,
   name: string, material: StandardMaterial, depth: number, collidable: boolean,
+  wallUV = false,
 ): Mesh | null {
   const alongLen = alongTo - alongFrom;
   const h = yTo - yFrom;
@@ -34,7 +44,12 @@ function createOpeningBox(
   const mid = (alongFrom + alongTo) / 2;
   const midX = el.x + dirX * mid;
   const midZ = el.y + dirY * mid;
-  const box = MeshBuilder.CreateBox(name, { width: alongLen, depth, height: h }, scene);
+  const originU = el.x * dirX + el.y * dirY; // chiếu tâm lỗ mở lên chính hướng của nó
+  const box = MeshBuilder.CreateBox(name, {
+    width: alongLen, depth, height: h,
+    ...(wallUV ? { faceUV: wallFaceUV(originU + alongFrom, originU + alongTo, yFrom, yTo, depth) } : {}),
+  }, scene);
+  if (wallUV) removeWallBoxEndCaps(box);
   box.position.set(midX, baseY + (yFrom + yTo) / 2, midZ);
   box.rotation.y = -angleRad;
   box.material = material;
@@ -67,13 +82,13 @@ export function buildOpeningWallInfill(
 
   const lintel = createOpeningBox(
     scene, el, angleRad, dirX, dirY, baseY, -half, half, el.topHeight, WALL_HEIGHT,
-    `opening-${el.id}-lintel`, wallMat, WALL_THICKNESS, true,
+    `opening-${el.id}-lintel`, wallMat, WALL_THICKNESS, true, true,
   );
   let sill: Mesh | null = null;
   if (el.sillHeight > 0) {
     sill = createOpeningBox(
       scene, el, angleRad, dirX, dirY, baseY, -half, half, 0, el.sillHeight,
-      `opening-${el.id}-sill`, wallMat, WALL_THICKNESS, true,
+      `opening-${el.id}-sill`, wallMat, WALL_THICKNESS, true, true,
     );
   }
   if (castShadow) {
