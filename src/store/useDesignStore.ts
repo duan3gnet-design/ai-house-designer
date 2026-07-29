@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import type { DesignElement, FloorPlan, FloorPlanRequest, FloorPlanSummary, FurnitureItem, HouseMaterials, OpeningElement } from '../shared/types';
-import { generateWallAndOpeningElements, resyncOpeningWallSegments } from '../shared/designElements';
+import { generateWallAndOpeningElements, removeOpeningAndMergeWall, resyncOpeningWallSegments } from '../shared/designElements';
 
 interface DesignState {
   currentPlan: FloorPlan | null;
@@ -134,7 +134,17 @@ export const useDesignStore = create<DesignState>((set, get) => ({
   removeElement: async (elementId) => {
     const current = get().currentPlan;
     if (!current) return;
-    const updated: FloorPlan = { ...current, elements: current.elements.filter((el) => el.id !== elementId) };
+    const existing = current.elements.find((el) => el.id === elementId);
+    if (!existing) return;
+
+    // Xoá cửa ra vào/cửa sổ/cửa gara: gộp lại 2 đoạn tường trái/phải quanh nó thành 1 đoạn
+    // tường liền mạch, lấp đúng chỗ vừa trống ra (xem shared/designElements.ts) — thay vì chỉ
+    // xoá mỗi lỗ mở và để lại khoảng trống trong tường. Xoá tường/nội thất thì chỉ cần lọc bỏ.
+    const nextElements = existing.kind !== 'wall' && existing.kind !== 'furniture'
+      ? removeOpeningAndMergeWall(current.elements, existing as OpeningElement)
+      : current.elements.filter((el) => el.id !== elementId);
+
+    const updated: FloorPlan = { ...current, elements: nextElements };
     set({ currentPlan: updated });
     await window.api.saveDesign(updated);
   },

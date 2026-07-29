@@ -340,6 +340,64 @@ export function resyncOpeningWallSegments(
   return result;
 }
 
+/**
+ * Gọi khi xoá 1 cửa ra vào/cửa sổ/cửa gara khỏi thiết kế — thay vì chỉ xoá đúng
+ * OpeningElement (để lại lỗ hổng trong tường, vì 2 đoạn tường trái/phải đã bị cắt sẵn từ
+ * lúc sinh thiết kế, xem `splitRunIntoElements`), hàm này GỘP LẠI 2 đoạn tường trái/phải
+ * (nếu có) thành 1 WallElement liền mạch duy nhất, trải đúng chiều dài đoạn tường gốc
+ * trước khi bị cắt (`wallRunX1/Y1/X2/Y2` lưu sẵn trên lỗ mở) — nhờ vậy xoá cửa/cửa sổ thì
+ * tường lấp lại đúng chỗ, không còn khoảng trống.
+ *
+ * Lấy đoạn tường gốc theo thứ tự ưu tiên, giống hệt `resyncOpeningWallSegments`:
+ * 1. `wallRunX1/Y1/X2/Y2` lưu sẵn trên chính lỗ mở.
+ * 2. Nếu chưa có (thiết kế cũ) — suy ra từ 2 đoạn tường trái/phải đang có sẵn (nếu có)
+ *    cộng vị trí HIỆN TẠI của lỗ mở cho đầu không có tường bên cạnh.
+ */
+export function removeOpeningAndMergeWall(
+  elements: DesignElement[],
+  opening: OpeningElement,
+): DesignElement[] {
+  const baseId = opening.id.endsWith('-opening')
+    ? opening.id.slice(0, -'-opening'.length)
+    : opening.id;
+  const leftId = `${baseId}-left`;
+  const rightId = `${baseId}-right`;
+
+  let runX1 = opening.wallRunX1;
+  let runY1 = opening.wallRunY1;
+  let runX2 = opening.wallRunX2;
+  let runY2 = opening.wallRunY2;
+
+  if (runX1 === undefined || runY1 === undefined || runX2 === undefined || runY2 === undefined) {
+    const angleRad = (opening.rotationDeg * Math.PI) / 180;
+    const dirX = Math.cos(angleRad);
+    const dirY = Math.sin(angleRad);
+    const half = opening.width / 2;
+    const startX = opening.x - dirX * half;
+    const startY = opening.y - dirY * half;
+    const endX = opening.x + dirX * half;
+    const endY = opening.y + dirY * half;
+
+    const leftWall = elements.find((el): el is WallElement => el.id === leftId && el.kind === 'wall');
+    const rightWall = elements.find((el): el is WallElement => el.id === rightId && el.kind === 'wall');
+
+    runX1 = leftWall ? leftWall.x1 : startX;
+    runY1 = leftWall ? leftWall.y1 : startY;
+    runX2 = rightWall ? rightWall.x2 : endX;
+    runY2 = rightWall ? rightWall.y2 : endY;
+  }
+
+  const withoutOldPieces = elements.filter((el) => el.id !== leftId && el.id !== rightId && el.id !== opening.id);
+
+  const mergedLength = Math.hypot(runX2 - runX1, runY2 - runY1);
+  if (mergedLength < 0.02) return withoutOldPieces;
+
+  const mergedWall: WallElement = {
+    id: baseId, kind: 'wall', floor: opening.floor, x1: runX1, y1: runY1, x2: runX2, y2: runY2,
+  };
+  return [...withoutOldPieces, mergedWall];
+}
+
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
