@@ -43,6 +43,9 @@ export default function FurnitureEditPanel({ item, onClose }: { item: FurnitureI
   return (
     <div className="furniture-edit">
       <div className="furniture-edit-title">{FURNITURE_LABELS[item.type] ?? item.type}</div>
+      <p className="furniture-edit-hint">
+        Mẹo: kéo trực tiếp món đồ trong khung 3D để đổi vị trí, kéo tay cầm tròn màu vàng bên cạnh để xoay.
+      </p>
 
       <div className="furniture-edit-row">
         <label>

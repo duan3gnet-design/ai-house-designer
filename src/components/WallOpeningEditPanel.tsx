@@ -33,6 +33,9 @@ export default function WallOpeningEditPanel({ element, onClose }: OpeningEditPa
   return (
     <div className="furniture-edit">
       <div className="furniture-edit-title">{OPENING_TYPE_LABELS[element.kind]}</div>
+      <p className="furniture-edit-hint">
+        Mẹo: kéo trực tiếp cửa/cửa sổ trong khung 3D để đổi vị trí (tự động lấn đúng theo tường), kéo tay cầm tròn màu vàng để xoay.
+      </p>
 
       <label>
         Loại

@@ -4,6 +4,7 @@ import type { DesignElement, FloorFilter, FloorPlan } from '../shared/types';
 import { clearFurnitureMaterialCache } from '../babylon/furnitureFactory';
 import { buildHouseScene, type SavedCameraState, type SceneMaterials } from '../babylon/houseSceneBuilder';
 import { useDesignElementsSync } from '../hooks/useDesignElementsSync';
+import { useElementTransformControls } from '../hooks/useElementTransformControls';
 import { useWalkthroughCamera } from '../hooks/useWalkthroughCamera';
 
 export type { FloorFilter };
@@ -168,6 +169,13 @@ const HouseView3D = forwardRef<HouseView3DHandle, HouseView3DProps>(function Hou
   useDesignElementsSync({
     sceneRef, shadowGenRef, materialsRef, elementRootsRef, builtElementRef,
     elements: plan.elements, showFurniture, floorFilter, allFloors, sceneVersion,
+  });
+
+  // Gắn tay cầm kéo-thả (đổi vị trí) + xoay cho ĐÚNG bộ phận đang được chọn (nội thất/cửa ra
+  // vào/cửa sổ/cửa gara — xem hooks/useElementTransformControls.ts).
+  useElementTransformControls({
+    sceneRef, cameraRef, elementRootsRef, builtElementRef,
+    selectedElementId, allFloors, floorFilter, elements: plan.elements, sceneVersion, walkthroughActive,
   });
 
   // Áp viền sáng cho bộ phận đang được chọn — tách riêng để đổi lựa chọn không làm build lại

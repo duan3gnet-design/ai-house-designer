@@ -864,6 +864,17 @@ textarea {
   color: #111827;
 }
 
+.furniture-edit-hint {
+  margin: -4px 0 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: #6b7280;
+  background: #f9fafb;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  padding: 6px 8px;
+}
+
 .furniture-edit-row {
   display: flex;
   gap: 10px;
