@@ -1,6 +1,8 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { ArcRotateCamera, Color3, HighlightLayer, Mesh, Scene, ShadowGenerator, TransformNode } from '@babylonjs/core';
 import type { DesignElement, FloorFilter, FloorPlan } from '../shared/types';
+import type { ModelDropPayload, ModelDropTarget } from '../shared/modelDrop';
+import { findElementId } from '../babylon/elementPicking';
 import { clearFurnitureMaterialCache } from '../babylon/furnitureFactory';
 import { buildHouseScene, type SavedCameraState, type SceneMaterials } from '../babylon/houseSceneBuilder';
 import { useDesignElementsSync } from '../hooks/useDesignElementsSync';
@@ -30,6 +32,10 @@ interface HouseView3DProps {
   selectedElementId: string | null;
   /** Gọi khi người dùng click chọn (hoặc bỏ chọn) 1 bộ phận thiết kế trực tiếp trong khung 3D */
   onSelectElement: (id: string | null) => void;
+  /** Gọi khi người dùng kéo 1 model 3D (.glb) từ toolbar (xem components/AddElementsPanel.tsx)
+   *  rồi thả vào khung 3D — đã tự dò xem thả trúng 1 bức tường hay trúng sàn 1 phòng, kèm đúng
+   *  toạ độ thả (nếu là sàn phòng), để App.tsx gọi store tạo bộ phận thiết kế mới. */
+  onModelDropped?: (target: ModelDropTarget, payload: ModelDropPayload) => void;
   /** Gọi mỗi khi chế độ tham quan nhà được bật/tắt (kể cả khi người dùng tự nhấn ESC để thoát) */
   onWalkthroughChange?: (active: boolean) => void;
 }
@@ -37,7 +43,7 @@ interface HouseView3DProps {
 const HouseView3D = forwardRef<HouseView3DHandle, HouseView3DProps>(function HouseView3D(
   {
     plan, floorFilter, showRoof, showCeiling, showFurniture, wallOpacity,
-    selectedElementId, onSelectElement, onWalkthroughChange,
+    selectedElementId, onSelectElement, onModelDropped, onWalkthroughChange,
   },
   ref,
 ) {
@@ -56,6 +62,12 @@ const HouseView3D = forwardRef<HouseView3DHandle, HouseView3DProps>(function Hou
   // 1 thiết kế khác (plan.id thay đổi).
   const cameraStateRef = useRef<SavedCameraState | null>(null);
   const prevPlanIdRef = useRef<string | null>(null);
+
+  // Bản sao dạng ref của onModelDropped để trình xử lý thả (gắn 1 lần lúc dựng scene ở Effect 1)
+  // luôn gọi được phiên bản MỚI NHẤT mà không cần dựng lại toàn bộ khung xương mỗi khi component
+  // cha tạo lại hàm này (ví dụ App.tsx re-render).
+  const onModelDroppedRef = useRef<((target: ModelDropTarget, payload: ModelDropPayload) => void) | undefined>(onModelDropped);
+  onModelDroppedRef.current = onModelDropped;
 
   // Chế độ "Tham quan nhà" — đi bộ trong nhà với camera góc nhìn người thứ nhất (xem hooks/useWalkthroughCamera.ts)
   const [walkthroughActive, setWalkthroughActive] = useState(false);
@@ -136,9 +148,57 @@ const HouseView3D = forwardRef<HouseView3DHandle, HouseView3DProps>(function Hou
     const stopWheelBubbling = (event: WheelEvent) => event.preventDefault();
     canvas.addEventListener('wheel', stopWheelBubbling, { passive: false });
 
+    // Thả 1 model 3D (.glb) kéo từ toolbar (xem components/AddElementsPanel.tsx) vào đúng điểm
+    // thả trong khung 3D — "bắn tia" (scene.pick) tại đúng toạ độ pixel đã thả để dò xem trúng
+    // 1 bức tường (chèn cửa/cửa sổ) hay trúng sàn 1 phòng (đặt nội thất đúng chỗ vừa thả), rồi
+    // báo kết quả ra ngoài qua `onModelDropped` để App.tsx gọi store tạo bộ phận mới.
+    const handleDragOver = (event: DragEvent) => {
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+    };
+    const handleDrop = (event: DragEvent) => {
+      event.preventDefault();
+      const raw = event.dataTransfer?.getData('application/json');
+      if (!raw) return;
+      let payload: ModelDropPayload;
+      try {
+        payload = JSON.parse(raw);
+      } catch {
+        return;
+      }
+
+      const rect = canvas.getBoundingClientRect();
+      const pick = scene.pick(event.clientX - rect.left, event.clientY - rect.top);
+      if (!pick?.hit || !pick.pickedMesh || !pick.pickedPoint) return;
+
+      if (payload.placementMode === 'opening') {
+        const elId = findElementId(pick.pickedMesh);
+        const el = elId ? builtElementRef.current.get(elId) : undefined;
+        if (el?.kind === 'wall') {
+          onModelDroppedRef.current?.({ kind: 'wall', wallId: el.id }, payload);
+        }
+        return;
+      }
+
+      const meshName = pick.pickedMesh.name;
+      if (meshName.startsWith('slab-')) {
+        const roomId = meshName.slice('slab-'.length);
+        const room = plan.rooms.find((r) => r.id === roomId);
+        if (!room) return;
+        onModelDroppedRef.current?.(
+          { kind: 'room', roomId, floor: room.floor, x: pick.pickedPoint.x, y: pick.pickedPoint.z },
+          payload,
+        );
+      }
+    };
+    canvas.addEventListener('dragover', handleDragOver);
+    canvas.addEventListener('drop', handleDrop);
+
     return () => {
       window.removeEventListener('resize', handleResize);
       canvas.removeEventListener('wheel', stopWheelBubbling);
+      canvas.removeEventListener('dragover', handleDragOver);
+      canvas.removeEventListener('drop', handleDrop);
       resizeObserver.disconnect();
       // Lưu lại góc nhìn camera hiện tại trước khi dispose, để lần build tiếp theo (cùng thiết kế)
       // có thể khôi phục lại đúng như cũ thay vì nhảy về góc mặc định.

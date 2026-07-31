@@ -401,3 +401,73 @@ export function removeOpeningAndMergeWall(
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
+
+/** Chiều rộng mặc định khi chèn 1 loại cửa MỚI vào giữa 1 đoạn tường đặc đang có sẵn (xem
+ *  `insertOpeningIntoWall` bên dưới) — tự thu nhỏ nếu tường quá ngắn không đủ chỗ. */
+const NEW_OPENING_DEFAULTS: Record<OpeningType, { width: number; sillHeight: number; topHeight: number }> = {
+  door: { width: 0.9, sillHeight: 0, topHeight: DOOR_HEIGHT },
+  window: { width: 1.2, sillHeight: WINDOW_SILL_HEIGHT, topHeight: WINDOW_TOP_HEIGHT },
+  garage_door: { width: 2.4, sillHeight: 0, topHeight: GARAGE_DOOR_TOP_HEIGHT },
+};
+
+/**
+ * Chèn 1 cửa ra vào/cửa sổ/cửa gara MỚI vào đúng GIỮA 1 đoạn tường đặc đang có sẵn (do
+ * người dùng chọn bằng cách click vào đúng tường đó trong khung 3D — xem
+ * components/AddElementsPanel.tsx + hooks liên quan trong components/HouseView3D.tsx) — cắt
+ * đoạn tường đó thành trái/phải + lỗ mở mới, giống hệt cách 1 đoạn tường được cắt lúc
+ * sinh thiết kế ban đầu (xem `splitRunIntoElements` ở trên). Chiều rộng mặc định theo
+ * loại cửa, tự thu nhỏ nếu tường quá ngắn; đặt ngay giữa tường đã chọn.
+ *
+ * Trả về `elements` đã cập nhật (thay tường cũ bằng trái/phải + lỗ mở) cùng
+ * `openingId` để tự động chọn ngay lỗ mở vừa tạo.
+ */
+export function insertOpeningIntoWall(
+  elements: DesignElement[],
+  wall: WallElement,
+  type: OpeningType,
+  customModelDataUrl?: string,
+): { elements: DesignElement[]; openingId: string } {
+  const dx = wall.x2 - wall.x1;
+  const dy = wall.y2 - wall.y1;
+  const length = Math.hypot(dx, dy);
+  const dirX = length > 0.001 ? dx / length : 1;
+  const dirY = length > 0.001 ? dy / length : 0;
+
+  const defaults = NEW_OPENING_DEFAULTS[type];
+  const width = Math.min(defaults.width, Math.max(0.5, length - 0.1));
+  const half = width / 2;
+  const mid = length / 2;
+  const openStart = mid - half;
+  const openEnd = mid + half;
+
+  const withoutOldWall = elements.filter((el) => el.id !== wall.id);
+  const baseId = genId(type);
+
+  if (openStart > 0.02) {
+    withoutOldWall.push({
+      id: `${baseId}-left`, kind: 'wall', floor: wall.floor,
+      x1: wall.x1, y1: wall.y1,
+      x2: wall.x1 + dirX * openStart, y2: wall.y1 + dirY * openStart,
+    });
+  }
+  if (length - openEnd > 0.02) {
+    withoutOldWall.push({
+      id: `${baseId}-right`, kind: 'wall', floor: wall.floor,
+      x1: wall.x1 + dirX * openEnd, y1: wall.y1 + dirY * openEnd,
+      x2: wall.x2, y2: wall.y2,
+    });
+  }
+
+  const openingId = `${baseId}-opening`;
+  const opening: OpeningElement = {
+    id: openingId, kind: type, floor: wall.floor,
+    x: wall.x1 + dirX * mid, y: wall.y1 + dirY * mid,
+    rotationDeg: (Math.atan2(dy, dx) * 180) / Math.PI,
+    width, sillHeight: defaults.sillHeight, topHeight: defaults.topHeight,
+    wallRunX1: wall.x1, wallRunY1: wall.y1, wallRunX2: wall.x2, wallRunY2: wall.y2,
+    ...(customModelDataUrl ? { customModelDataUrl } : {}),
+  };
+  withoutOldWall.push(opening);
+
+  return { elements: withoutOldWall, openingId };
+}

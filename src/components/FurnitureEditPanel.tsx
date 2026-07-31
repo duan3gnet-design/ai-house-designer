@@ -1,31 +1,9 @@
 import { useState } from 'react';
 import { useDesignStore } from '../store/useDesignStore';
 import type { FurnitureItem } from '../shared/types';
+import { FURNITURE_LABELS } from '../shared/elementLabels';
 import ImageLibraryPicker from './ImageLibraryPicker';
 import Model3DGenerator from './Model3DGenerator';
-
-const FURNITURE_LABELS: Record<string, string> = {
-  bed_double: 'Giường đôi',
-  bed_single: 'Giường đơn',
-  wardrobe: 'Tủ quần áo',
-  sofa: 'Sofa',
-  coffee_table: 'Bàn trà',
-  tv_unit: 'Kệ tivi',
-  dining_table: 'Bàn ăn',
-  dining_chair: 'Ghế ăn',
-  kitchen_counter: 'Tủ bếp',
-  refrigerator: 'Tủ lạnh',
-  bathtub: 'Bồn tắm',
-  sink: 'Bồn rửa',
-  toilet: 'Bồn cầu',
-  aquarium: 'Bể cá',
-  plant_pot: 'Chậu cây',
-  floor_lamp: 'Đèn đứng',
-  ceiling_light: 'Đèn trần',
-  altar: 'Bàn thờ',
-  car: 'Ô tô',
-  storage_shelf: 'Kệ để đồ',
-};
 
 export default function FurnitureEditPanel({ item, onClose }: { item: FurnitureItem; onClose: () => void }) {
   const updateElement = useDesignStore((s) => s.updateElement);

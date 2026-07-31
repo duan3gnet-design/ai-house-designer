@@ -1,13 +1,8 @@
 import { useDesignStore } from '../store/useDesignStore';
 import { WALL_HEIGHT } from '../shared/houseGeometry';
 import type { OpeningElement, OpeningType } from '../shared/types';
+import { OPENING_TYPE_LABELS } from '../shared/elementLabels';
 import Model3DGenerator from './Model3DGenerator';
-
-const OPENING_TYPE_LABELS: Record<OpeningType, string> = {
-  door: 'Cửa ra vào',
-  window: 'Cửa sổ',
-  garage_door: 'Cửa gara',
-};
 
 interface OpeningEditPanelProps {
   element: OpeningElement;

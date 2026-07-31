@@ -2,6 +2,32 @@ import type { FurnitureItem, FurnitureType, RoomSpec } from './types';
 
 const MARGIN = 0.15; // khoảng cách tối thiểu từ đồ nội thất tới tường
 
+/** Kích thước mặc định (m) khi người dùng tự thêm 1 món nội thất mới từ danh sách chọn (xem
+ *  components/AddElementsPanel.tsx) — không liên quan tới kích thước tự sinh theo từng loại
+ *  phòng ở logic bên dưới, chỉ dùng làm điểm khởi đầu hợp lý, người dùng có thể chỉnh lại sau. */
+export const FURNITURE_DEFAULT_SIZE: Record<FurnitureType, { width: number; depth: number; height: number }> = {
+  bed_double: { width: 1.6, depth: 2.0, height: 0.55 },
+  bed_single: { width: 1.0, depth: 2.0, height: 0.55 },
+  wardrobe: { width: 1.0, depth: 0.6, height: 2.0 },
+  sofa: { width: 2.0, depth: 0.9, height: 0.8 },
+  coffee_table: { width: 1.0, depth: 0.5, height: 0.4 },
+  tv_unit: { width: 1.4, depth: 0.4, height: 0.6 },
+  dining_table: { width: 1.6, depth: 0.9, height: 0.75 },
+  dining_chair: { width: 0.42, depth: 0.42, height: 0.9 },
+  kitchen_counter: { width: 2.0, depth: 0.6, height: 0.9 },
+  refrigerator: { width: 0.7, depth: 0.7, height: 1.8 },
+  bathtub: { width: 1.6, depth: 0.75, height: 0.55 },
+  sink: { width: 0.55, depth: 0.45, height: 0.85 },
+  toilet: { width: 0.4, depth: 0.6, height: 0.4 },
+  aquarium: { width: 1.0, depth: 0.4, height: 0.6 },
+  plant_pot: { width: 0.5, depth: 0.5, height: 1.2 },
+  floor_lamp: { width: 0.3, depth: 0.3, height: 1.5 },
+  ceiling_light: { width: 0.4, depth: 0.4, height: 0.05 },
+  altar: { width: 1.2, depth: 0.5, height: 1.0 },
+  car: { width: 1.8, depth: 4.2, height: 1.4 },
+  storage_shelf: { width: 1.2, depth: 0.4, height: 1.8 },
+};
+
 let counter = 0;
 function nextId(prefix: string): string {
   counter += 1;

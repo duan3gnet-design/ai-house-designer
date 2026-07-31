@@ -1,6 +1,7 @@
 import { create } from 'zustand';
-import type { DesignElement, FloorPlan, FloorPlanRequest, FloorPlanSummary, FurnitureItem, HouseMaterials, OpeningElement } from '../shared/types';
-import { generateWallAndOpeningElements, removeOpeningAndMergeWall, resyncOpeningWallSegments } from '../shared/designElements';
+import type { DesignElement, FloorPlan, FloorPlanRequest, FloorPlanSummary, FurnitureItem, FurnitureType, HouseMaterials, OpeningElement, OpeningType, WallElement } from '../shared/types';
+import { genId, generateWallAndOpeningElements, insertOpeningIntoWall, removeOpeningAndMergeWall, resyncOpeningWallSegments } from '../shared/designElements';
+import { FURNITURE_DEFAULT_SIZE } from '../shared/furnitureLayout';
 
 interface DesignState {
   currentPlan: FloorPlan | null;
@@ -21,6 +22,22 @@ interface DesignState {
   updateElement: (elementId: string, patch: Partial<DesignElement>) => Promise<void>;
   /** Thêm 1 bộ phận thiết kế mới (ví dụ thêm cửa/cửa sổ vào 1 vị trí đang trống) */
   addElement: (element: DesignElement) => Promise<void>;
+  /** Thêm 1 món nội thất MỚI (thường kèm 1 model 3D thật kéo từ thư viện — xem
+   *  components/AddElementsPanel.tsx) vào 1 phòng đã chọn, tại đúng vị trí x/y được chỉ định
+   *  (mặc định giữa phòng nếu không truyền) — trả về id món đồ vừa tạo để tự động chọn
+   *  ngay, hoặc null nếu không tìm thấy phòng. */
+  addFurniture: (params: {
+    roomId: string;
+    type: FurnitureType;
+    x?: number;
+    y?: number;
+    customModelDataUrl?: string;
+  }) => Promise<string | null>;
+  /** Chèn 1 cửa ra vào/cửa sổ/cửa gara MỚI (thường kèm 1 model 3D thật kéo từ thư viện)
+   *  vào đúng giữa 1 đoạn tường đặc người dùng đã chọn (bằng cách thả vào tường đó trong
+   *  khung 3D) — trả về id lỗ mở vừa tạo để tự động chọn ngay, hoặc null nếu không tìm
+   *  thấy tường. */
+  insertOpening: (wallId: string, type: OpeningType, customModelDataUrl?: string) => Promise<string | null>;
   /** Xóa 1 bộ phận thiết kế */
   removeElement: (elementId: string) => Promise<void>;
   clearError: () => void;
@@ -129,6 +146,36 @@ export const useDesignStore = create<DesignState>((set, get) => ({
     const updated: FloorPlan = { ...current, elements: [...current.elements, element] };
     set({ currentPlan: updated });
     await window.api.saveDesign(updated);
+  },
+
+  addFurniture: async ({ roomId, type, x, y, customModelDataUrl }) => {
+    const current = get().currentPlan;
+    if (!current) return null;
+    const room = current.rooms.find((r) => r.id === roomId);
+    if (!room) return null;
+    const size = FURNITURE_DEFAULT_SIZE[type];
+    const item: FurnitureItem = {
+      id: genId(type), kind: 'furniture', type, roomId: room.id, floor: room.floor,
+      x: x ?? room.x + room.width / 2, y: y ?? room.y + room.height / 2,
+      width: size.width, depth: size.depth, height: size.height, rotationDeg: 0,
+      ...(customModelDataUrl ? { customModelDataUrl } : {}),
+    };
+    const updated: FloorPlan = { ...current, elements: [...current.elements, item] };
+    set({ currentPlan: updated });
+    await window.api.saveDesign(updated);
+    return item.id;
+  },
+
+  insertOpening: async (wallId, type, customModelDataUrl) => {
+    const current = get().currentPlan;
+    if (!current) return null;
+    const wall = current.elements.find((el) => el.id === wallId && el.kind === 'wall') as WallElement | undefined;
+    if (!wall) return null;
+    const { elements, openingId } = insertOpeningIntoWall(current.elements, wall, type, customModelDataUrl);
+    const updated: FloorPlan = { ...current, elements };
+    set({ currentPlan: updated });
+    await window.api.saveDesign(updated);
+    return openingId;
   },
 
   removeElement: async (elementId) => {

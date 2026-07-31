@@ -875,6 +875,76 @@ textarea {
   padding: 6px 8px;
 }
 
+/* ---------- Thêm nội thất / cửa ra vào / cửa sổ mới (kéo-thả model .glb từ thư viện) ---------- */
+
+.add-elements-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.add-elements-panel label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: #374151;
+}
+
+.add-elements-mode-switch {
+  display: flex;
+  gap: 8px;
+}
+
+.add-elements-mode-switch button {
+  flex: 1;
+  padding: 8px 10px;
+  font-size: 12px;
+}
+
+.add-elements-model-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  max-height: 360px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.add-elements-model-card {
+  aspect-ratio: 1;
+  border-radius: 8px;
+  border: 1px solid #e5e7eb;
+  background: #fff;
+  overflow: hidden;
+  cursor: grab;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.add-elements-model-card:active {
+  cursor: grabbing;
+}
+
+.add-elements-model-card:hover {
+  border-color: #93c5fd;
+}
+
+.add-elements-model-card img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  pointer-events: none;
+}
+
+.add-elements-model-placeholder {
+  font-size: 28px;
+  color: #9ca3af;
+  pointer-events: none;
+}
+
 .furniture-edit-row {
   display: flex;
   gap: 10px;

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useDesignStore } from './store/useDesignStore';
+import type { ModelDropPayload, ModelDropTarget } from './shared/modelDrop';
 import FloatingPanel from './components/FloatingPanel';
 import HistoryList from './components/HistoryList';
 import DesignForm from './components/DesignForm';
@@ -8,6 +9,7 @@ import HouseView3D, { type HouseView3DHandle, type FloorFilter } from './compone
 import View3DConfigPanel from './components/View3DConfigPanel';
 import MaterialsPanel from './components/MaterialsPanel';
 import RoomList from './components/RoomList';
+import AddElementsPanel from './components/AddElementsPanel';
 import FurnitureEditPanel from './components/FurnitureEditPanel';
 import WallOpeningEditPanel from './components/WallOpeningEditPanel';
 import SettingsModal from './components/SettingsModal';
@@ -31,6 +33,7 @@ export default function App() {
   const [materialsOpen, setMaterialsOpen] = useState(false);
   const [viewConfigOpen, setViewConfigOpen] = useState(false);
   const [roomListOpen, setRoomListOpen] = useState(false);
+  const [addElementsOpen, setAddElementsOpen] = useState(false);
 
   // Cấu hình phối cảnh 3D (lift lên đây để panel cấu hình + canvas 3D cùng điều khiển được)
   const [floorFilter, setFloorFilter] = useState<FloorFilter>('all');
@@ -79,6 +82,21 @@ export default function App() {
     houseViewRef.current?.exitWalkthrough();
   }, [currentPlan?.id]);
 
+  // Người dùng kéo 1 model 3D (.glb) từ toolbar (AddElementsPanel) rồi thả vào khung 3D —
+  // HouseView3D đã tự dò xem thả trúng 1 bức tường hay trúng sàn 1 phòng (kèm đúng toạ độ) —
+  // gọi đúng store action tương ứng để tạo bộ phận thiết kế mới, rồi tự động chọn ngay nó.
+  async function handleModelDropped(target: ModelDropTarget, payload: ModelDropPayload) {
+    if (target.kind === 'wall' && payload.placementMode === 'opening') {
+      const id = await useDesignStore.getState().insertOpening(target.wallId, payload.openingType, payload.dataUrl);
+      if (id) setSelectedElementId(id);
+    } else if (target.kind === 'room' && payload.placementMode === 'furniture') {
+      const id = await useDesignStore.getState().addFurniture({
+        roomId: target.roomId, type: payload.furnitureType, x: target.x, y: target.y, customModelDataUrl: payload.dataUrl,
+      });
+      if (id) setSelectedElementId(id);
+    }
+  }
+
   return (
     <div className="app-shell">
       <div className="topbar">
@@ -98,6 +116,10 @@ export default function App() {
           <ToggleButton
             icon="📋" label="Danh sách phòng" active={roomListOpen} disabled={!currentPlan}
             onClick={() => setRoomListOpen((v) => !v)}
+          />
+          <ToggleButton
+            icon="➕" label="Thêm nội thất/cửa" active={addElementsOpen} disabled={!currentPlan || viewMode !== '3d'}
+            onClick={() => setAddElementsOpen((v) => !v)}
           />
         </div>
 
@@ -147,6 +169,7 @@ export default function App() {
                 wallOpacity={wallOpacity}
                 selectedElementId={selectedElementId}
                 onSelectElement={setSelectedElementId}
+                onModelDropped={handleModelDropped}
                 onWalkthroughChange={setWalkthroughActive}
               />
             )
@@ -203,6 +226,12 @@ export default function App() {
           {roomListOpen && currentPlan && (
             <FloatingPanel title="Danh sách phòng" onClose={() => setRoomListOpen(false)} width={360}>
               <RoomList plan={currentPlan} />
+            </FloatingPanel>
+          )}
+
+          {addElementsOpen && currentPlan && viewMode === '3d' && (
+            <FloatingPanel title="Thêm nội thất / cửa ra vào / cửa sổ" onClose={() => setAddElementsOpen(false)} width={340}>
+              <AddElementsPanel />
             </FloatingPanel>
           )}
 
