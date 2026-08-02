@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import type { DragEvent } from 'react';
-import type { FurnitureType, LibraryModelEntry, OpeningType } from '../shared/types';
+import { useDesignStore } from '../store/useDesignStore';
+import type { FurnitureType, LibraryModelCategory, LibraryModelEntry, OpeningType } from '../shared/types';
 import type { ModelDropPayload } from '../shared/modelDrop';
 import { FURNITURE_LABELS, FURNITURE_TYPE_LIST, OPENING_TYPE_LABELS } from '../shared/elementLabels';
+import Model3DLibraryModal from './Model3DLibraryModal';
 
 /**
  * Toolbar kéo-thả model 3D (.glb) từ thư viện (đã tạo bằng AI hoặc tải file có sẵn, xem
@@ -14,14 +16,26 @@ import { FURNITURE_LABELS, FURNITURE_TYPE_LIST, OPENING_TYPE_LABELS } from '../s
  * thật hiển thị luôn theo đúng model .glb vừa kéo.
  */
 export default function AddElementsPanel() {
+  const hasHyper3dApiKey = useDesignStore((s) => s.hasHyper3dApiKey);
   const [models, setModels] = useState<LibraryModelEntry[] | null>(null);
   const [mode, setMode] = useState<'furniture' | 'opening'>('furniture');
   const [furnitureType, setFurnitureType] = useState<FurnitureType>('sofa');
   const [openingType, setOpeningType] = useState<OpeningType>('door');
+  const [showLibraryManager, setShowLibraryManager] = useState(false);
+
+  function refreshModels() {
+    window.api.listLibraryModels().then(setModels).catch(() => setModels([]));
+  }
 
   useEffect(() => {
-    window.api.listLibraryModels().then(setModels).catch(() => setModels([]));
+    refreshModels();
   }, []);
+
+  // Model mới tạo/tải từ popup quản lý mở từ đây được gán sẵn đúng loại đang chọn ở toolbar,
+  // giống hệt cách panel sửa 1 nội thất/cửa gán theo item.type/element.kind.
+  const currentCategory: LibraryModelCategory = mode === 'furniture'
+    ? { kind: 'furniture', furnitureType }
+    : { kind: 'opening', openingType };
 
   // Model chưa có phân loại (tạo/tải trước khi có tính năng này) vẫn hiện ở MọI bộ lọc; model
   // đã gán phân loại thì chỉ hiện đúng loại đang chọn (nội thất theo đúng FurnitureType, cửa
@@ -78,11 +92,11 @@ export default function AddElementsPanel() {
 
       {models === null && <p className="hint">Đang tải danh sách model...</p>}
       {models !== null && models.length === 0 && (
-        <p className="hint">Chưa có model 3D nào trong thư viện — mở panel sửa 1 nội thất/cửa bất kỳ để tạo model từ ảnh (AI) hoặc tải file .glb có sẵn trước.</p>
+        <p className="hint">Chưa có model 3D nào trong thư viện — bấm "Quản lý model 3D" ở trên để tạo model từ ảnh (AI) hoặc tải file .glb có sẵn.</p>
       )}
       {models !== null && models.length > 0 && filteredModels !== null && filteredModels.length === 0 && (
         <p className="hint">
-          Chưa có model nào được gán cho loại này — mở panel sửa 1 {mode === 'furniture' ? FURNITURE_LABELS[furnitureType].toLowerCase() : OPENING_TYPE_LABELS[openingType].toLowerCase()} rồi tạo/tải model ở đó để nó tự gán đúng loại.
+          Chưa có model nào được gán cho loại này — bấm "Quản lý model 3D" ở trên rồi tạo/tải mới (tự gán đúng loại đang chọn), hoặc đổi phân loại cho 1 model có sẵn.
         </p>
       )}
 
@@ -104,6 +118,21 @@ export default function AddElementsPanel() {
             </div>
           ))}
         </div>
+      )}
+
+      <button type="button" className="btn-secondary" onClick={() => setShowLibraryManager(true)}>
+        🗂️ Quản lý model 3D
+      </button>
+
+      {showLibraryManager && (
+        <Model3DLibraryModal
+          hasHyper3dApiKey={hasHyper3dApiKey}
+          category={currentCategory}
+          onClose={() => {
+            setShowLibraryManager(false);
+            refreshModels();
+          }}
+        />
       )}
     </div>
   );

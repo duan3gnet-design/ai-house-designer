@@ -22,7 +22,10 @@ export default function Model3DLibraryModal({
    *  sổ/cửa gara) — để sau này lọc được trong toolbar thêm mới (xem AddElementsPanel.tsx).
    *  Không ảnh hưởng model đã có sẵn trong thư viện, chỉ áp cho model MỚI. */
   category?: LibraryModelCategory;
-  onSelect: (dataUrl: string) => void;
+  /** Bỏ trống khi mở panel để QUẢN LÝ thư viện nói chung (không gắn với 1 món đồ cụ thể
+   *  nào, ví dụ mở từ toolbar thêm mới) — lúc đó nút "Dùng model này" sẽ ẩn đi vì không
+   *  có món đồ nào để áp vào. */
+  onSelect?: (dataUrl: string) => void;
   onClose: () => void;
 }) {
   const [models, setModels] = useState<LibraryModelEntry[] | null>(null);
@@ -193,9 +196,11 @@ export default function Model3DLibraryModal({
                   }
                 />
                 <div className="model3d-preview-actions">
-                  <button type="button" className="btn-primary" onClick={() => onSelect(previewModel.dataUrl)}>
-                    ✅ Dùng model này
-                  </button>
+                  {onSelect && (
+                    <button type="button" className="btn-primary" onClick={() => onSelect(previewModel.dataUrl)}>
+                      ✅ Dùng model này
+                    </button>
+                  )}
                   <button type="button" className="btn-secondary" title="Chụp lại ảnh đại diện từ khung xem trước 3D" onClick={handleRecapture}>
                     🔄 Chụp lại ảnh đại diện
                   </button>
