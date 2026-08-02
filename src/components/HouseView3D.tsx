@@ -1,5 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
-import { ArcRotateCamera, Color3, HighlightLayer, Mesh, Scene, ShadowGenerator, TransformNode } from '@babylonjs/core';
+import { ArcRotateCamera, Color3, HighlightLayer, Mesh, Scene, ShadowGenerator, TransformNode, type AbstractMesh } from '@babylonjs/core';
 import type { DesignElement, FloorFilter, FloorPlan } from '../shared/types';
 import type { ModelDropPayload, ModelDropTarget } from '../shared/modelDrop';
 import { findElementId } from '../babylon/elementPicking';
@@ -168,14 +168,33 @@ const HouseView3D = forwardRef<HouseView3DHandle, HouseView3DProps>(function Hou
       }
 
       const rect = canvas.getBoundingClientRect();
-      const pick = scene.pick(event.clientX - rect.left, event.clientY - rect.top);
+      // Chỉ nhắm đúng loại mesh cần thả vào (tường khi thêm cửa/cửa sổ, sàn phòng khi thêm nội
+      // thất) — KHÔNG dùng scene.pick mặc định (nhắm mesh GẦN NHẤT bất kỳ loại gì), vì mái/
+      // trần nhà/nội thất khác có thể đang che trước tường/sàn từ góc camera hiện tại — nếu
+      // trúng phải những thứ đó trước, code sẽ âm thầm không làm gì (không trúng tường/sàn),
+      // khiến cảm giác như "thả không có phản ứng gì".
+      const predicate = payload.placementMode === 'opening'
+        ? (mesh: AbstractMesh) => {
+          const id = findElementId(mesh);
+          return !!id && builtElementRef.current.get(id)?.kind === 'wall';
+        }
+        : (mesh: AbstractMesh) => mesh.name.startsWith('slab-');
+      const pick = scene.pick(event.clientX - rect.left, event.clientY - rect.top, predicate);
       if (!pick?.hit || !pick.pickedMesh || !pick.pickedPoint) return;
 
       if (payload.placementMode === 'opening') {
         const elId = findElementId(pick.pickedMesh);
         const el = elId ? builtElementRef.current.get(elId) : undefined;
         if (el?.kind === 'wall') {
-          onModelDroppedRef.current?.({ kind: 'wall', wallId: el.id }, payload);
+          // Chiếu điểm vừa thả lên chính đường thẳng của bức tường đó, tính bằng mét từ đầu
+          // tường (x1,y1) — để đặt cửa đúng ngay chỗ vừa thả thay vì luôn đặt giữa tường.
+          const wallDx = el.x2 - el.x1;
+          const wallDy = el.y2 - el.y1;
+          const wallLen = Math.hypot(wallDx, wallDy);
+          const along = wallLen > 0.001
+            ? ((pick.pickedPoint.x - el.x1) * wallDx + (pick.pickedPoint.z - el.y1) * wallDy) / wallLen
+            : 0;
+          onModelDroppedRef.current?.({ kind: 'wall', wallId: el.id, along }, payload);
         }
         return;
       }

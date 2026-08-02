@@ -426,6 +426,11 @@ export function insertOpeningIntoWall(
   wall: WallElement,
   type: OpeningType,
   customModelDataUrl?: string,
+  /** Vị trí dọc theo tường (mét, tính từ đầu `wall.x1,y1`) mà người dùng đã thả model vào —
+   *  đặt tâm cửa đúng tại đó (ghìm trong phạm vi tường) thay vì luôn đặt giữa tường — nếu
+   *  không, người dùng thả gần đầu tường nhưng cửa lại hiện ở giữa (có khi cách xa chỗ thả),
+   *  click đúng chỗ vừa thả sẽ trúng đoạn tường `-left`/`-right` chứ không phải cửa. */
+  dropAlong?: number,
 ): { elements: DesignElement[]; openingId: string } {
   const dx = wall.x2 - wall.x1;
   const dy = wall.y2 - wall.y1;
@@ -436,7 +441,9 @@ export function insertOpeningIntoWall(
   const defaults = NEW_OPENING_DEFAULTS[type];
   const width = Math.min(defaults.width, Math.max(0.5, length - 0.1));
   const half = width / 2;
-  const mid = length / 2;
+  const mid = dropAlong === undefined
+    ? length / 2
+    : Math.min(Math.max(dropAlong, half), Math.max(half, length - half));
   const openStart = mid - half;
   const openEnd = mid + half;
 

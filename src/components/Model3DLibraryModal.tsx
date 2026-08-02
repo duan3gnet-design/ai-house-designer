@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import ImageLibraryPicker from './ImageLibraryPicker';
 import Model3DPreviewCanvas from './Model3DPreviewCanvas';
 import type { Model3DPreviewHandle } from './Model3DPreviewCanvas';
-import type { LibraryModelEntry } from '../shared/types';
+import type { FurnitureType, LibraryModelCategory, LibraryModelEntry, OpeningType } from '../shared/types';
+import { FURNITURE_LABELS, FURNITURE_TYPE_LIST, OPENING_TYPE_LABELS } from '../shared/elementLabels';
 
 type Phase = 'idle' | 'submitting' | 'processing' | 'downloading' | 'error';
 
@@ -12,10 +13,15 @@ type Phase = 'idle' | 'submitting' | 'processing' | 'downloading' | 'error';
  */
 export default function Model3DLibraryModal({
   hasHyper3dApiKey,
+  category,
   onSelect,
   onClose,
 }: {
   hasHyper3dApiKey: boolean;
+  /** Phân loại gán sẵn cho model MỚI tạo/tải từ panel này (nội thất loại gì, hay cửa/cửa
+   *  sổ/cửa gara) — để sau này lọc được trong toolbar thêm mới (xem AddElementsPanel.tsx).
+   *  Không ảnh hưởng model đã có sẵn trong thư viện, chỉ áp cho model MỚI. */
+  category?: LibraryModelCategory;
   onSelect: (dataUrl: string) => void;
   onClose: () => void;
 }) {
@@ -46,7 +52,7 @@ export default function Model3DLibraryModal({
     setPhase('idle');
     setMessage(null);
     try {
-      const entry = await window.api.selectGlbFile();
+      const entry = await window.api.selectGlbFile(category);
       if (entry) await refresh(true);
     } catch (err) {
       setPhase('error');
@@ -70,7 +76,7 @@ export default function Model3DLibraryModal({
     });
 
     try {
-      await window.api.generateModelFromImage(imageDataUrl, 'furniture.jpg');
+      await window.api.generateModelFromImage(imageDataUrl, 'furniture.jpg', category);
       setPhase('idle');
       setMessage(null);
       await refresh(true);
@@ -105,6 +111,16 @@ export default function Model3DLibraryModal({
     if (!previewModel) return;
     const thumb = previewRef.current?.captureSnapshot();
     if (thumb) handleThumbnailCaptured(previewModel.id, thumb);
+  }
+
+  /** Gán/đổi/bỏ phân loại cho model đang xem trước — chủ yếu dùng để tự cập nhật loại cho các
+   *  model CHƯA PHÂN LOẠI (tạo/tải trước khi có tính năng lọc theo loại ở AddElementsPanel.tsx),
+   *  nhưng cũng dùng lại được để đổi phân loại cho model đã có sẵn. Lưu ngay khi đổi lựa chọn,
+   *  không cần nút "Lưu" riêng. */
+  function handleCategoryChange(next: LibraryModelCategory | null) {
+    if (!previewModel) return;
+    window.api.setModelCategory(previewModel.id, next).catch(() => {});
+    setModels((prev) => prev?.map((m) => (m.id === previewModel.id ? { ...m, category: next ?? undefined } : m)) ?? prev);
   }
 
   const isBusy = phase === 'submitting' || phase === 'processing' || phase === 'downloading';
@@ -149,6 +165,7 @@ export default function Model3DLibraryModal({
                       ) : (
                         <span className="model3d-library-thumb model3d-library-thumb-placeholder">🧊</span>
                       )}
+                      {!m.category && <span className="model3d-library-uncategorized-badge" title="Chưa phân loại">?</span>}
                     </button>
                     <button
                       type="button" className="btn-delete" title="Xoá model khỏi thư viện"
@@ -183,6 +200,8 @@ export default function Model3DLibraryModal({
                     🔄 Chụp lại ảnh đại diện
                   </button>
                 </div>
+
+                <ModelCategoryEditor category={previewModel.category ?? null} onChange={handleCategoryChange} />
               </>
             ) : (
               <div className="model3d-preview-placeholder">Chọn 1 model bên trái để xem trước</div>
@@ -203,6 +222,61 @@ export default function Model3DLibraryModal({
           }}
           onClose={() => setShowImagePicker(false)}
         />
+      )}
+    </div>
+  );
+}
+
+/**
+ * Chọn/đổi/bỏ phân loại (nội thất loại gì, hay cửa ra vào/cửa sổ/cửa gara) cho model đang xem
+ * trước — quan trọng nhất là để tự cập nhật cho các model đang "Chưa phân loại" (tạo/tải từ
+ * trước khi có tính năng lọc theo loại ở components/AddElementsPanel.tsx), nhưng cũng dùng
+ * lại được để đổi phân loại cho model đã có sẵn. Mọi thay đổi được lưu ngay, không cần nút
+ * "Lưu" riêng.
+ */
+function ModelCategoryEditor({
+  category, onChange,
+}: {
+  category: LibraryModelCategory | null;
+  onChange: (next: LibraryModelCategory | null) => void;
+}) {
+  function handleModeChange(nextMode: 'none' | 'furniture' | 'opening') {
+    if (nextMode === 'none') onChange(null);
+    else if (nextMode === 'furniture') onChange({ kind: 'furniture', furnitureType: 'sofa' });
+    else onChange({ kind: 'opening', openingType: 'door' });
+  }
+
+  return (
+    <div className="model3d-category-editor">
+      <label>
+        Phân loại (để lọc trong toolbar thêm mới)
+        <select value={category?.kind ?? 'none'} onChange={(e) => handleModeChange(e.target.value as 'none' | 'furniture' | 'opening')}>
+          <option value="none">Chưa phân loại</option>
+          <option value="furniture">Nội thất</option>
+          <option value="opening">Cửa ra vào / cửa sổ / cửa gara</option>
+        </select>
+      </label>
+
+      {category?.kind === 'furniture' && (
+        <select
+          value={category.furnitureType}
+          onChange={(e) => onChange({ kind: 'furniture', furnitureType: e.target.value as FurnitureType })}
+        >
+          {FURNITURE_TYPE_LIST.map((t) => (
+            <option key={t} value={t}>{FURNITURE_LABELS[t]}</option>
+          ))}
+        </select>
+      )}
+
+      {category?.kind === 'opening' && (
+        <select
+          value={category.openingType}
+          onChange={(e) => onChange({ kind: 'opening', openingType: e.target.value as OpeningType })}
+        >
+          {(Object.keys(OPENING_TYPE_LABELS) as OpeningType[]).map((t) => (
+            <option key={t} value={t}>{OPENING_TYPE_LABELS[t]}</option>
+          ))}
+        </select>
       )}
     </div>
   );

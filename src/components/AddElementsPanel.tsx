@@ -23,6 +23,16 @@ export default function AddElementsPanel() {
     window.api.listLibraryModels().then(setModels).catch(() => setModels([]));
   }, []);
 
+  // Model chưa có phân loại (tạo/tải trước khi có tính năng này) vẫn hiện ở MọI bộ lọc; model
+  // đã gán phân loại thì chỉ hiện đúng loại đang chọn (nội thất theo đúng FurnitureType, cửa
+  // theo đúng OpeningType).
+  const filteredModels = models?.filter((m) => {
+    if (!m.category) return true;
+    return mode === 'furniture'
+      ? m.category.kind === 'furniture' && m.category.furnitureType === furnitureType
+      : m.category.kind === 'opening' && m.category.openingType === openingType;
+  }) ?? null;
+
   function handleDragStart(e: DragEvent<HTMLDivElement>, model: LibraryModelEntry) {
     const payload: ModelDropPayload = mode === 'furniture'
       ? { placementMode: 'furniture', furnitureType, modelId: model.id, dataUrl: model.dataUrl }
@@ -70,10 +80,15 @@ export default function AddElementsPanel() {
       {models !== null && models.length === 0 && (
         <p className="hint">Chưa có model 3D nào trong thư viện — mở panel sửa 1 nội thất/cửa bất kỳ để tạo model từ ảnh (AI) hoặc tải file .glb có sẵn trước.</p>
       )}
+      {models !== null && models.length > 0 && filteredModels !== null && filteredModels.length === 0 && (
+        <p className="hint">
+          Chưa có model nào được gán cho loại này — mở panel sửa 1 {mode === 'furniture' ? FURNITURE_LABELS[furnitureType].toLowerCase() : OPENING_TYPE_LABELS[openingType].toLowerCase()} rồi tạo/tải model ở đó để nó tự gán đúng loại.
+        </p>
+      )}
 
-      {models !== null && models.length > 0 && (
+      {filteredModels !== null && filteredModels.length > 0 && (
         <div className="add-elements-model-grid">
-          {models.map((m) => (
+          {filteredModels.map((m) => (
             <div
               key={m.id}
               className="add-elements-model-card"

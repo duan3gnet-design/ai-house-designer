@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import { withDefaultMaterials } from '../src/shared/materials';
 import { generateFurniture } from '../src/shared/furnitureLayout';
 import { generateWallAndOpeningElements, tagAsFurnitureElements } from '../src/shared/designElements';
-import type { FloorPlan, FloorPlanSummary, FurnitureItem, LibraryImageEntry, LibraryModelEntry } from '../src/shared/types';
+import type { FloorPlan, FloorPlanSummary, FurnitureItem, LibraryImageEntry, LibraryModelCategory, LibraryModelEntry } from '../src/shared/types';
 
 interface Settings {
   apiKeyEncrypted?: string; // base64
@@ -233,21 +233,29 @@ export function listLibraryModels(): LibraryModelEntry[] {
   return readModelLibraryIndex().sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
 }
 
-export function addLibraryModel(name: string, dataUrl: string, thumbnailDataUrl?: string): LibraryModelEntry {
+export function addLibraryModel(
+  name: string, dataUrl: string, thumbnailDataUrl?: string, category?: LibraryModelCategory,
+): LibraryModelEntry {
   const entries = readModelLibraryIndex();
   const base64Payload = dataUrl.split(',')[1] ?? dataUrl;
   const id = crypto.createHash('sha1').update(base64Payload).digest('hex');
   const existing = entries.find((e) => e.id === id);
   if (existing) {
-    // Model đã có sẵn (trùng nội dung) nhưng chưa có ảnh đại diện thì bổ sung luôn
+    let changed = false;
+    // Model đã có sẵn (trùng nội dung) nhưng chưa có ảnh đại diện/phân loại thì bổ sung luôn
     if (thumbnailDataUrl && !existing.thumbnailDataUrl) {
       existing.thumbnailDataUrl = thumbnailDataUrl;
-      writeModelLibraryIndex(entries);
+      changed = true;
     }
+    if (category && !existing.category) {
+      existing.category = category;
+      changed = true;
+    }
+    if (changed) writeModelLibraryIndex(entries);
     return existing;
   }
 
-  const entry: LibraryModelEntry = { id, name, dataUrl, thumbnailDataUrl, createdAt: new Date().toISOString() };
+  const entry: LibraryModelEntry = { id, name, dataUrl, thumbnailDataUrl, category, createdAt: new Date().toISOString() };
   entries.push(entry);
   writeModelLibraryIndex(entries);
   return entry;
@@ -260,6 +268,18 @@ export function setModelThumbnail(id: string, thumbnailDataUrl: string): void {
   const entry = entries.find((e) => e.id === id);
   if (!entry) return;
   entry.thumbnailDataUrl = thumbnailDataUrl;
+  writeModelLibraryIndex(entries);
+}
+
+/** Gán/cập nhật phân loại cho 1 model đã có trong thư viện — dùng khi model được tạo/tải trước
+ *  khi có tính năng phân loại (chưa có `category`), hoặc người dùng muốn đổi lại phân
+ *  loại đã gán. Truyền `null` để bỏ phân loại (đưa về "chưa phân loại"). */
+export function setModelCategory(id: string, category: LibraryModelCategory | null): void {
+  const entries = readModelLibraryIndex();
+  const entry = entries.find((e) => e.id === id);
+  if (!entry) return;
+  if (category) entry.category = category;
+  else delete entry.category;
   writeModelLibraryIndex(entries);
 }
 

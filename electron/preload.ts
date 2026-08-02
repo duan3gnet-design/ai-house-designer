@@ -5,6 +5,7 @@ import type {
   FloorPlanRequest,
   FloorPlanSummary,
   LibraryImageEntry,
+  LibraryModelCategory,
   LibraryModelEntry,
 } from '../src/shared/types';
 
@@ -37,10 +38,11 @@ const api = {
 
   /**
    * Dựng model 3D thật (.glb) từ 1 ảnh bằng Hyper3D Rodin AI. Chạy vài chục giây đến vài phút —
-   * dùng kèm onModel3DProgress để hiển thị tiến độ cho người dùng trong lúc chờ.
+   * dùng kèm onModel3DProgress để hiển thị tiến độ cho người dùng trong lúc chờ. `category`
+   * (tùy chọn) gán sẵn phân loại cho model vừa tạo, để lọc được trong toolbar thêm mới.
    */
-  generateModelFromImage: (imageDataUrl: string, fileName: string): Promise<LibraryModelEntry> =>
-    ipcRenderer.invoke('model3d:generate', { imageDataUrl, fileName }),
+  generateModelFromImage: (imageDataUrl: string, fileName: string, category?: LibraryModelCategory): Promise<LibraryModelEntry> =>
+    ipcRenderer.invoke('model3d:generate', { imageDataUrl, fileName, category }),
 
   /** Lắng nghe tiến độ dựng model 3D; trả về hàm hủy đăng ký */
   onModel3DProgress: (callback: (progress: Hyper3DProgress) => void): (() => void) => {
@@ -58,8 +60,15 @@ const api = {
   setModelThumbnail: (id: string, thumbnailDataUrl: string): Promise<boolean> =>
     ipcRenderer.invoke('library:setModelThumbnail', id, thumbnailDataUrl),
 
-  /** Mở hộp thoại chọn trực tiếp 1 file .glb có sẵn trên máy (không qua AI), tự động lưu vào thư viện model */
-  selectGlbFile: (): Promise<LibraryModelEntry | null> => ipcRenderer.invoke('model3d:selectFile'),
+  /** Gán/cập nhật phân loại cho 1 model đã có trong thư viện — dùng cho model cũ chưa phân
+   *  loại, hoặc đổi lại phân loại đã gán. Truyền `null` để bỏ phân loại. */
+  setModelCategory: (id: string, category: LibraryModelCategory | null): Promise<boolean> =>
+    ipcRenderer.invoke('library:setModelCategory', id, category),
+
+  /** Mở hộp thoại chọn trực tiếp 1 file .glb có sẵn trên máy (không qua AI), tự động lưu vào thư
+   *  viện model — `category` (tùy chọn) gán sẵn phân loại cho model vừa tải. */
+  selectGlbFile: (category?: LibraryModelCategory): Promise<LibraryModelEntry | null> =>
+    ipcRenderer.invoke('model3d:selectFile', category),
 };
 
 contextBridge.exposeInMainWorld('api', api);

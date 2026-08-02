@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { generateFloorPlan } from './groqClient';
 import { generateGlbFromImage } from './hyper3dClient';
 import * as store from './store';
-import type { FloorPlanRequest, FloorPlan, LibraryImageEntry, LibraryModelEntry } from '../src/shared/types';
+import type { FloorPlanRequest, FloorPlan, LibraryImageEntry, LibraryModelCategory, LibraryModelEntry } from '../src/shared/types';
 
 const isDev = !app.isPackaged;
 let win: BrowserWindow | null = null;
@@ -111,7 +111,10 @@ function registerIpcHandlers() {
   // nên báo tiến độ về renderer qua event riêng thay vì bắt renderer chờ ú hoi không biết đang ở bước nào.
   ipcMain.handle(
     'model3d:generate',
-    async (event, { imageDataUrl, fileName }: { imageDataUrl: string; fileName: string }): Promise<LibraryModelEntry> => {
+    async (
+      event,
+      { imageDataUrl, fileName, category }: { imageDataUrl: string; fileName: string; category?: LibraryModelCategory },
+    ): Promise<LibraryModelEntry> => {
       const apiKey = store.getHyper3dApiKey();
       if (!apiKey) {
         throw new Error('Chưa cấu hình Hyper3D API key. Vào mục Cài đặt để nhập API key (miễn phí tại hyper3d.ai).');
@@ -120,7 +123,7 @@ function registerIpcHandlers() {
         event.sender.send('model3d:progress', progress);
       });
       // Ảnh nguồn dùng để dựng model làm luôn ảnh đại diện — không cần chụp thêm
-      return store.addLibraryModel(fileName, glbDataUrl, imageDataUrl);
+      return store.addLibraryModel(fileName, glbDataUrl, imageDataUrl, category);
     },
   );
 
@@ -135,9 +138,16 @@ function registerIpcHandlers() {
     return true;
   });
 
+  // Gán/cập nhật phân loại cho 1 model đã có trong thư viện (dùng cho model cũ chưa phân loại,
+  // hoặc đổi lại phân loại đã gán) — xem components/Model3DLibraryModal.tsx.
+  ipcMain.handle('library:setModelCategory', (_e, id: string, category: LibraryModelCategory | null) => {
+    store.setModelCategory(id, category);
+    return true;
+  });
+
   // Cho phép người dùng chọn trực tiếp 1 file .glb có sẵn trên máy (không cần qua AI dựng hình).
   // Đọc thẳng file thành base64, lưu vào thư viện model giống như model do AI tạo ra.
-  ipcMain.handle('model3d:selectFile', async (): Promise<LibraryModelEntry | null> => {
+  ipcMain.handle('model3d:selectFile', async (_e, category?: LibraryModelCategory): Promise<LibraryModelEntry | null> => {
     const dialogOptions: OpenDialogOptions = {
       title: 'Chọn file model 3D (.glb)',
       properties: ['openFile'],
@@ -157,7 +167,7 @@ function registerIpcHandlers() {
     const buffer = fs.readFileSync(filePath);
     const dataUrl = `data:model/gltf-binary;base64,${buffer.toString('base64')}`;
     const fileName = path.basename(filePath);
-    return store.addLibraryModel(fileName, dataUrl);
+    return store.addLibraryModel(fileName, dataUrl, undefined, category);
   });
 }
 

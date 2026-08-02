@@ -37,7 +37,7 @@ interface DesignState {
    *  vào đúng giữa 1 đoạn tường đặc người dùng đã chọn (bằng cách thả vào tường đó trong
    *  khung 3D) — trả về id lỗ mở vừa tạo để tự động chọn ngay, hoặc null nếu không tìm
    *  thấy tường. */
-  insertOpening: (wallId: string, type: OpeningType, customModelDataUrl?: string) => Promise<string | null>;
+  insertOpening: (wallId: string, type: OpeningType, customModelDataUrl?: string, dropAlong?: number) => Promise<string | null>;
   /** Xóa 1 bộ phận thiết kế */
   removeElement: (elementId: string) => Promise<void>;
   clearError: () => void;
@@ -166,12 +166,12 @@ export const useDesignStore = create<DesignState>((set, get) => ({
     return item.id;
   },
 
-  insertOpening: async (wallId, type, customModelDataUrl) => {
+  insertOpening: async (wallId, type, customModelDataUrl, dropAlong) => {
     const current = get().currentPlan;
     if (!current) return null;
     const wall = current.elements.find((el) => el.id === wallId && el.kind === 'wall') as WallElement | undefined;
     if (!wall) return null;
-    const { elements, openingId } = insertOpeningIntoWall(current.elements, wall, type, customModelDataUrl);
+    const { elements, openingId } = insertOpeningIntoWall(current.elements, wall, type, customModelDataUrl, dropAlong);
     const updated: FloorPlan = { ...current, elements };
     set({ currentPlan: updated });
     await window.api.saveDesign(updated);

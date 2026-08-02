@@ -101,6 +101,7 @@ export default function WallOpeningEditPanel({ element, onClose }: OpeningEditPa
       <Model3DGenerator
         itemId={element.id}
         hasModel={!!element.customModelDataUrl}
+        category={{ kind: 'opening', openingType: element.kind }}
         onSelect={(dataUrl) => updateElement(element.id, { customModelDataUrl: dataUrl })}
         onRemove={() => updateElement(element.id, { customModelDataUrl: undefined })}
       />

@@ -11,5 +11,5 @@ export type ModelDropPayload =
  *  đúng điểm thả trong khung 3D — 'wall' nếu thả trúng 1 bức tường (dùng để chèn cửa/cửa sổ),
  *  'room' nếu thả trúng sàn 1 phòng (dùng để đặt nội thất, kèm đúng toạ độ x/y đã thả). */
 export type ModelDropTarget =
-  | { kind: 'wall'; wallId: string }
+  | { kind: 'wall'; wallId: string; along: number }
   | { kind: 'room'; roomId: string; floor: number; x: number; y: number };

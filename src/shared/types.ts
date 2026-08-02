@@ -186,6 +186,13 @@ export interface LibraryImageEntry {
   createdAt: string;
 }
 
+/** Phân loại 1 model trong thư viện — gán lúc lưu (tạo mới bằng AI hoặc tải file .glb),
+ *  dùng để LỌC danh sách model theo đúng loại đang chọn ở toolbar thêm mới (xem
+ *  components/AddElementsPanel.tsx). */
+export type LibraryModelCategory =
+  | { kind: 'furniture'; furnitureType: FurnitureType }
+  | { kind: 'opening'; openingType: OpeningType };
+
 /** 1 model 3D (.glb) đã từng được AI dựng từ 1 ảnh, lưu lại để dùng lại không cần gọi API tạo mới tốn thời gian/credit */
 export interface LibraryModelEntry {
   id: string;
@@ -197,6 +204,9 @@ export interface LibraryModelEntry {
    *  dựng model (nếu tạo bằng AI), hoặc ảnh chụp nhanh (snapshot) khung xem trước 3D (nếu tải file
    *  .glb có sẵn) — được gán ngay sau khi xem trước lần đầu, có thể chưa có ngay lúc mới thêm */
   thumbnailDataUrl?: string;
+  /** Phân loại (tùy chọn) — model tạo/tải trước khi có tính năng này sẽ không có, vẫn
+   *  hiển thị ở mọi bộ lọc (xem AddElementsPanel.tsx). */
+  category?: LibraryModelCategory;
   createdAt: string;
 }
 

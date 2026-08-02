@@ -97,6 +97,7 @@ export default function FurnitureEditPanel({ item, onClose }: { item: FurnitureI
       <Model3DGenerator
         itemId={item.id}
         hasModel={!!item.customModelDataUrl}
+        category={{ kind: 'furniture', furnitureType: item.type }}
         onSelect={(dataUrl) => updateElement(item.id, { customModelDataUrl: dataUrl })}
         onRemove={() => updateElement(item.id, { customModelDataUrl: undefined })}
       />

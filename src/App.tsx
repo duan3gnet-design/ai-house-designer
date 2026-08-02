@@ -87,7 +87,7 @@ export default function App() {
   // gọi đúng store action tương ứng để tạo bộ phận thiết kế mới, rồi tự động chọn ngay nó.
   async function handleModelDropped(target: ModelDropTarget, payload: ModelDropPayload) {
     if (target.kind === 'wall' && payload.placementMode === 'opening') {
-      const id = await useDesignStore.getState().insertOpening(target.wallId, payload.openingType, payload.dataUrl);
+      const id = await useDesignStore.getState().insertOpening(target.wallId, payload.openingType, payload.dataUrl, target.along);
       if (id) setSelectedElementId(id);
     } else if (target.kind === 'room' && payload.placementMode === 'furniture') {
       const id = await useDesignStore.getState().addFurniture({
